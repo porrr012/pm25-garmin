@@ -1,0 +1,6 @@
+<properties>
+    <!-- Default place: Pathum Wan, central Bangkok. -->
+    <property id="lat" type="float">13.74</property>
+    <property id="lng" type="float">100.53</property>
+    <property id="place" type="string">Pathum Wan</property>
+</properties>

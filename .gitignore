@@ -1,0 +1,10 @@
+# Build output
+bin/
+*.prg
+*.iq
+
+# Signing keys must never be committed
+*.der
+*.pem
+
+.DS_Store

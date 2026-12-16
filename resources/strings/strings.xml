@@ -1,0 +1,6 @@
+<strings>
+    <string id="AppName">PM2.5</string>
+    <string id="LatTitle">Latitude</string>
+    <string id="LngTitle">Longitude</string>
+    <string id="PlaceTitle">Place name</string>
+</strings>
