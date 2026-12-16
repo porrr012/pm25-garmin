@@ -23,7 +23,7 @@ class DetailView extends WatchUi.View {
         }
     }
 
-    // Start button or tap: always fetch, and show that it is working.
+    // START button: always fetch, and show that it is working.
     function refreshNow() as Void {
         if (_busy) {
             return;
@@ -120,22 +120,34 @@ class DetailView extends WatchUi.View {
             }
         }
         var step = (x1 - x0) / (s.size() - 1);
+        var scale = (y1 - y0) / top;
+        var stale = Reading.isStale(r);
 
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(2);
-        var px = 0;
-        var py = 0;
-        for (var i = 0; i < s.size(); i++) {
-            var x = x0 + step * i;
-            var y = y1 - (y1 - y0) * (s[i] / top);
-            if (i > 0) {
-                dc.drawLine(px, py, x, y);
+        // Each segment is split where it crosses a band limit, and each piece is
+        // drawn in its band colour (dark grey for the whole line when stale).
+        dc.setPenWidth(3);
+        for (var i = 1; i < s.size(); i++) {
+            var va = s[i - 1];
+            var vb = s[i];
+            var xa = x0 + step * (i - 1);
+            var ts = [0.0];
+            for (var k = 0; k < Bands.LIMITS.size(); k++) {
+                // Walk the limits upwards for a rising segment, downwards for a falling one.
+                var lim = Bands.LIMITS[vb >= va ? k : Bands.LIMITS.size() - 1 - k];
+                if ((lim - va) * (lim - vb) < 0) {
+                    ts.add((lim - va) / (vb - va));
+                }
             }
-            px = x;
-            py = y;
+            ts.add(1.0);
+            for (var j = 1; j < ts.size(); j++) {
+                var vm = va + (vb - va) * (ts[j - 1] + ts[j]) / 2;
+                dc.setColor(stale ? Graphics.COLOR_DK_GRAY : Bands.COLOURS[Bands.indexOf(vm)], Graphics.COLOR_TRANSPARENT);
+                dc.drawLine(xa + step * ts[j - 1], y1 - scale * (va + (vb - va) * ts[j - 1]),
+                            xa + step * ts[j], y1 - scale * (va + (vb - va) * ts[j]));
+            }
         }
         dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(px, py, 5);
+        dc.fillCircle(x1, y1 - scale * s[s.size() - 1], 5);
         dc.setPenWidth(1);
     }
 }
@@ -148,9 +160,18 @@ class DetailDelegate extends WatchUi.BehaviorDelegate {
         _view = view;
     }
 
-    // Start button or tap = refresh now.
+    // Only the physical START button refreshes. A press of it arrives here as
+    // KEY_ENTER; a screen tap never does (tested in the simulator on both watches).
+    function onKeyPressed(keyEvent as KeyEvent) as Boolean {
+        if (keyEvent.getKey() == WatchUi.KEY_ENTER) {
+            _view.refreshNow();
+            return true;
+        }
+        return false;
+    }
+
+    // Both START and a screen tap also arrive here, so it must not refresh.
     function onSelect() as Boolean {
-        _view.refreshNow();
         return true;
     }
 }

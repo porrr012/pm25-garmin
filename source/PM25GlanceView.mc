@@ -2,7 +2,8 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Two lines: "PM2.5  10:00" and "42  Caution", number and label in the band colour.
+// Two lines: "PM2.5  10:00" and "42  Caution". Text is white so it stays readable
+// over bright watch faces; only the number is in the band colour.
 (:glance)
 class PM25GlanceView extends WatchUi.GlanceView {
     function initialize() {
@@ -14,7 +15,7 @@ class PM25GlanceView extends WatchUi.GlanceView {
         var r = Reading.load();
         var vc = Graphics.TEXT_JUSTIFY_VCENTER;
 
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(0, h * 0.25, Graphics.FONT_GLANCE, "PM2.5", Graphics.TEXT_JUSTIFY_LEFT | vc);
 
         if (r == null) {
@@ -26,7 +27,6 @@ class PM25GlanceView extends WatchUi.GlanceView {
         // Straight after "PM2.5", not right-aligned: on round screens the right
         // edge of the glance area is off the visible part of the display.
         var tx = dc.getTextWidthInPixels("PM2.5", Graphics.FONT_GLANCE) + 10;
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(tx, h * 0.25, Graphics.FONT_GLANCE, Reading.shortStatus(r), Graphics.TEXT_JUSTIFY_LEFT | vc);
 
         var band = Bands.indexOf(r["v"]);
@@ -36,6 +36,7 @@ class PM25GlanceView extends WatchUi.GlanceView {
         dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
         dc.drawText(0, h * 0.72, Graphics.FONT_GLANCE_NUMBER, number, Graphics.TEXT_JUSTIFY_LEFT | vc);
         var nw = dc.getTextWidthInPixels(number, Graphics.FONT_GLANCE_NUMBER);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(nw + 10, h * 0.72, Graphics.FONT_GLANCE, Bands.LABELS[band], Graphics.TEXT_JUSTIFY_LEFT | vc);
     }
 }
