@@ -283,25 +283,28 @@ class LocationItem extends WatchUi.CustomMenuItem {
         _line = line;
     }
 
+    // The row can be narrower than the screen: on the Forerunner the menu keeps
+    // a strip on the left for its focus bar. Centre on the screen, not the row.
     function draw(dc as Dc) as Void {
-        var w = dc.getWidth();
+        var sw = System.getDeviceSettings().screenWidth;
         var h = dc.getHeight();
+        var cx = dc.getWidth() - sw / 2;
         var focused = isFocused();
         var font = focused ? Graphics.FONT_SMALL : Graphics.FONT_TINY;
-        if (dc.getTextWidthInPixels(name, font) > w * 0.7) {
+        if (dc.getTextWidthInPixels(name, font) > sw * 0.7) {
             font = Graphics.FONT_XTINY;
         }
         dc.setColor(focused ? Graphics.COLOR_WHITE : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, h / 2, font, name, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(cx, h / 2, font, name, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         if (_chosen) {
             var tw = dc.getTextWidthInPixels(name, font);
             dc.setColor(Bands.COLOURS[0], Graphics.COLOR_TRANSPARENT);
-            dc.fillCircle(w / 2 - tw / 2 - 12, h / 2, 4);
+            dc.fillCircle(cx - tw / 2 - 12, h / 2, 4);
         }
         if (_line) {
             dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
             dc.setPenWidth(2);
-            dc.drawLine(w * 0.15, h - 2, w * 0.85, h - 2);
+            dc.drawLine(cx - sw * 0.35, h - 2, cx + sw * 0.35, h - 2);
             dc.setPenWidth(1);
         }
     }
