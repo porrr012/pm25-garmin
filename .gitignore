@@ -8,3 +8,7 @@ bin/
 *.pem
 
 .DS_Store
+
+# Personal notes for Claude Code, never pushed
+CLAUDE.local.md
+.claude/settings.local.json
