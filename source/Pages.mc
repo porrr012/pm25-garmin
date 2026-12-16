@@ -1,0 +1,248 @@
+import Toybox.Graphics;
+import Toybox.Lang;
+import Toybox.Timer;
+import Toybox.WatchUi;
+
+// One fetch refreshes every page: the main location, the favourites and the
+// ranking all come in the same GISTDA reply.
+module Refresh {
+    var busy as Boolean = false;
+    // Set when the main location or the favourites change: fetch again as
+    // soon as possible, even if a fetch is already running.
+    var pending as Boolean = false;
+
+    // START button: always fetch, and show that it is working.
+    function now() as Void {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        pending = false;
+        Fetcher.request(new Lang.Method(Refresh, :onReply));
+        WatchUi.requestUpdate();
+    }
+
+    // Opening a page after a long gap, or after a setting changed: fetch now.
+    function ifNeeded() as Void {
+        var r = Reading.load();
+        if (r == null || Reading.age(r) > Reading.REFRESH_SECS || pending) {
+            now();
+        }
+    }
+
+    function onReply(code as Number, body) as Void {
+        busy = false;
+        Reading.apply(Fetcher.parse(code, body));
+        if (pending) {
+            now();
+        }
+        WatchUi.requestUpdate();
+    }
+}
+
+// Page 1 is the main location, page 2 the favourites (only when the user has
+// chosen at least one), page 3 the province ranking.
+module Pages {
+    function list() as Array<Number> {
+        return Reading.favIds().size() > 0 ? [1, 2, 3] : [1, 3];
+    }
+
+    function show(page as Number, slide as WatchUi.SlideType) as Void {
+        var view;
+        if (page == 2) {
+            view = new FavouritesView();
+        } else if (page == 3) {
+            view = new RankingView();
+        } else {
+            view = new DetailView();
+        }
+        WatchUi.switchToView(view, new PageDelegate(page), slide);
+    }
+
+    // The page after (step 1) or before (step -1) this one, going round.
+    function next(page as Number, step as Number) as Number {
+        var l = list();
+        var i = l.indexOf(page);
+        if (i < 0) {
+            return 1;
+        }
+        return l[(i + step + l.size()) % l.size()];
+    }
+
+    // Small vertical dots on the right edge, one for each page.
+    function drawDots(dc as Dc, page as Number) as Void {
+        var l = list();
+        var x = dc.getWidth() - 14;
+        var y = dc.getHeight() / 2 - (l.size() - 1) * 6;
+        for (var i = 0; i < l.size(); i++) {
+            if (l[i] == page) {
+                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+                dc.fillCircle(x, y + i * 12, 4);
+            } else {
+                dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+                dc.fillCircle(x, y + i * 12, 3);
+            }
+        }
+    }
+
+    // "Refreshing..." while a fetch runs, otherwise the time of the last reading.
+    function drawFooter(dc as Dc, hm) as Void {
+        var text = "";
+        if (Refresh.busy) {
+            text = "Refreshing...";
+        } else if (hm != null) {
+            text = "Last updated " + hm;
+        }
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() * 0.88, Graphics.FONT_XTINY, text,
+                    Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+}
+
+// Shared by every page.
+class PageDelegate extends WatchUi.BehaviorDelegate {
+    private var _page as Number;
+
+    function initialize(page as Number) {
+        BehaviorDelegate.initialize();
+        _page = page;
+    }
+
+    // Only the physical START button refreshes. A press of it arrives here as
+    // KEY_ENTER; a screen tap never does (tested in the simulator on both watches).
+    function onKeyPressed(keyEvent as KeyEvent) as Boolean {
+        if (keyEvent.getKey() == WatchUi.KEY_ENTER) {
+            Refresh.now();
+            return true;
+        }
+        return false;
+    }
+
+    // Both START and a screen tap also arrive here, so it must not refresh.
+    function onSelect() as Boolean {
+        return true;
+    }
+
+    // DOWN button or swipe up.
+    function onNextPage() as Boolean {
+        Pages.show(Pages.next(_page, 1), WatchUi.SLIDE_UP);
+        return true;
+    }
+
+    // UP button or swipe down.
+    function onPreviousPage() as Boolean {
+        Pages.show(Pages.next(_page, -1), WatchUi.SLIDE_DOWN);
+        return true;
+    }
+
+    // Hold UP (Forerunner) or the bottom button (vivoactive).
+    function onMenu() as Boolean {
+        Settings.open();
+        return true;
+    }
+}
+
+// A page of rows whose names may be too long for their space: those scroll
+// right to left, pause, and start again.
+class ScrollView extends WatchUi.View {
+    private const TICK_MS = 100;
+    private const PAUSE = 15;     // ticks to rest at each end
+    private const SPEED = 3;      // pixels per tick
+
+    private var _timer as Timer.Timer?;
+    private var _tick as Number = 0;
+    protected var _scrolling as Boolean = false;
+
+    function initialize() {
+        View.initialize();
+    }
+
+    function onHide() as Void {
+        stopTimer();
+    }
+
+    function onTick() as Void {
+        _tick++;
+        WatchUi.requestUpdate();
+    }
+
+    // Call at the end of onUpdate: runs the timer only while something scrolls.
+    protected function updateTimer() as Void {
+        if (_scrolling) {
+            if (_timer == null) {
+                _timer = new Timer.Timer();
+                _timer.start(method(:onTick), TICK_MS, true);
+            }
+        } else {
+            stopTimer();
+        }
+    }
+
+    private function stopTimer() as Void {
+        if (_timer != null) {
+            _timer.stop();
+            _timer = null;
+        }
+    }
+
+    // Rows of name and number. rows: [name, value]; ys: their centres.
+    protected function drawRows(dc as Dc, rows as Array, ys as Array, stale as Boolean) as Void {
+        var w = dc.getWidth();
+        for (var i = 0; i < rows.size(); i++) {
+            var v = rows[i][1] as Float;
+            var num = v.format("%.0f");
+            var room = w * 0.85 - dc.getTextWidthInPixels(num, Graphics.FONT_SMALL) - 8 - w * 0.13;
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            drawName(dc, rows[i][0] as String, Graphics.FONT_TINY, w * 0.13, ys[i], room, false);
+            dc.setColor(stale ? Graphics.COLOR_DK_GRAY : Bands.COLOURS[Bands.indexOf(v)], Graphics.COLOR_TRANSPARENT);
+            dc.drawText(w * 0.85, ys[i], Graphics.FONT_SMALL, num,
+                        Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
+    }
+
+    // Draws a name in the space from x to x + room. A name that fits is drawn
+    // as is (centred if asked); a longer one scrolls inside that space.
+    protected function drawName(dc as Dc, name as String, font as Graphics.FontType,
+                                x as Numeric, y as Numeric, room as Numeric, centred as Boolean) as Void {
+        var vc = Graphics.TEXT_JUSTIFY_VCENTER;
+        var tw = dc.getTextWidthInPixels(name, font);
+        if (tw <= room) {
+            if (centred) {
+                dc.drawText(x + room / 2, y, font, name, Graphics.TEXT_JUSTIFY_CENTER | vc);
+            } else {
+                dc.drawText(x, y, font, name, Graphics.TEXT_JUSTIFY_LEFT | vc);
+            }
+            return;
+        }
+        _scrolling = true;
+        // Whole pixels: % needs whole numbers, and room can be fractional.
+        var over = (tw - room).toNumber() + 1;
+        var travel = (over + SPEED - 1) / SPEED;
+        var t = _tick % (PAUSE + travel + PAUSE);
+        var offset = 0;
+        if (t >= PAUSE + travel) {
+            offset = over;
+        } else if (t > PAUSE) {
+            offset = (t - PAUSE) * SPEED;
+        }
+        var fh = dc.getFontHeight(font);
+        dc.setClip(x.toNumber(), (y - fh / 2).toNumber(), room.toNumber(), fh);
+        dc.drawText(x - offset, y, font, name, Graphics.TEXT_JUSTIFY_LEFT | vc);
+        dc.clearClip();
+    }
+
+    // Grey message in the middle, for "Loading..." and the like.
+    protected function drawMessage(dc as Dc, text as String) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() * 0.5, Graphics.FONT_SMALL, text,
+                    Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    protected function drawTitle(dc as Dc, text as String) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() * 0.17, Graphics.FONT_XTINY, text,
+                    Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+}

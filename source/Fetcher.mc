@@ -1,6 +1,7 @@
 import Toybox.Lang;
 import Toybox.Communications;
 import Toybox.Application;
+import Toybox.Application.Storage;
 import Toybox.Time;
 
 // One request to GISTDA, shared by the background service and the detail screen.
@@ -9,11 +10,17 @@ module Fetcher {
     const URL = "https://pm25.gistda.or.th/rest/getPm25byLocation";
     const BANGKOK_OFFSET = 7 * 3600;
 
+    // The main location: a chosen district's centre or the last GPS fix, saved
+    // in storage; until one is chosen, the defaults in the app settings.
     function request(callback as Method) as Void {
-        var params = {
-            "lat" => Application.Properties.getValue("lat"),
-            "lng" => Application.Properties.getValue("lng")
-        };
+        var lat = Application.Properties.getValue("lat");
+        var lng = Application.Properties.getValue("lng");
+        var main = Storage.getValue("main");
+        if (main instanceof Dictionary && main["lat"] != null && main["lng"] != null) {
+            lat = main["lat"];
+            lng = main["lng"];
+        }
+        var params = {"lat" => lat, "lng" => lng};
         var options = {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
@@ -62,13 +69,96 @@ module Fetcher {
             return null;
         }
         var hm = (stamp as String).substring(11, 16);
-        return {
+        var result = {
             "v" => v,
             "avg" => num(d["pm25Avg24hrs"]),
             "t" => t,
             "hm" => hm,
             "s" => series
         };
+        var loc = d["loc"];
+        if (loc instanceof Dictionary) {
+            result["place"] = loc["ap_en"];
+            result["pv"] = loc["pv_en"];
+            result["pvId"] = loc["pv_idn"];
+        }
+        addDistricts(d["pm25_amphoe"], result);
+        return result;
+    }
+
+    // The reply lists every district in the main location's province with its
+    // current reading. Adds:
+    //   "f"   favourites found here, in the user's order: [id, name, value, 24 h avg]
+    //   "rk"  the two highest and two lowest districts: [name, value], highest first
+    //   "dhm" the districts' reading time ("HH:MM")
+    //   "d"   the [id, name] list for the pickers, only when the province changed
+    //         since it was last saved, to keep the background's data small
+    function addDistricts(a, result as Dictionary) as Void {
+        if (!(a instanceof Array)) {
+            return;
+        }
+        var favs = Storage.getValue("favs");
+        var f = [];
+        var hi1 = null;
+        var hi2 = null;
+        var lo1 = null;
+        var lo2 = null;
+        var dhm = null;
+        for (var i = 0; i < a.size(); i++) {
+            var x = a[i];
+            if (!(x instanceof Dictionary)) {
+                continue;
+            }
+            var v = num(x["pm25"]);
+            if (v == null) {
+                continue;
+            }
+            var row = [x["ap_en"], v];
+            if (hi1 == null || v > hi1[1]) {
+                hi2 = hi1;
+                hi1 = row;
+            } else if (hi2 == null || v > hi2[1]) {
+                hi2 = row;
+            }
+            if (lo1 == null || v < lo1[1]) {
+                lo2 = lo1;
+                lo1 = row;
+            } else if (lo2 == null || v < lo2[1]) {
+                lo2 = row;
+            }
+            if (dhm == null && x["dt"] instanceof String && (x["dt"] as String).length() >= 16) {
+                dhm = (x["dt"] as String).substring(11, 16);
+            }
+        }
+        if (favs instanceof Array) {
+            for (var k = 0; k < favs.size(); k++) {
+                for (var i = 0; i < a.size(); i++) {
+                    var x = a[i];
+                    if (x instanceof Dictionary && x["ap_idn"] == favs[k]) {
+                        var fv = num(x["pm25"]);
+                        if (fv != null) {
+                            f.add([x["ap_idn"], x["ap_en"], fv, num(x["pm25Avg24hr"])]);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        result["f"] = f;
+        if (hi2 != null && lo2 != null) {
+            result["rk"] = [hi1, hi2, lo2, lo1];
+        }
+        result["dhm"] = dhm;
+        if (Storage.getValue("districtsPv") != result["pvId"]) {
+            var list = [];
+            for (var i = 0; i < a.size(); i++) {
+                var x = a[i];
+                if (x instanceof Dictionary && x["ap_idn"] != null && x["ap_en"] instanceof String) {
+                    list.add([x["ap_idn"], x["ap_en"]]);
+                }
+            }
+            result["d"] = list;
+        }
     }
 
     function num(x) as Float? {

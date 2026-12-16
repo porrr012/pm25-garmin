@@ -3,40 +3,16 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Detail screen: place, big number, band, 24 h sparkline, freshness line.
+// Detail screen, page 1: place, big number, band, 24 h chart, freshness line.
+// Refreshing is shared with the favourites page (see Refresh in Pages.mc).
 class DetailView extends WatchUi.View {
-    private var _busy as Boolean = false;
-
     function initialize() {
         View.initialize();
     }
 
     // Open after a long gap: fetch now rather than wait for the background.
     function onShow() as Void {
-        refreshIfOld();
-    }
-
-    function refreshIfOld() as Void {
-        var r = Reading.load();
-        if (r == null || Reading.age(r) > Reading.REFRESH_SECS) {
-            refreshNow();
-        }
-    }
-
-    // START button: always fetch, and show that it is working.
-    function refreshNow() as Void {
-        if (_busy) {
-            return;
-        }
-        _busy = true;
-        Fetcher.request(method(:onReply));
-        WatchUi.requestUpdate();
-    }
-
-    function onReply(code as Number, body) as Void {
-        _busy = false;
-        Reading.apply(Fetcher.parse(code, body));
-        WatchUi.requestUpdate();
+        Refresh.ifNeeded();
     }
 
     function onUpdate(dc as Dc) as Void {
@@ -50,12 +26,11 @@ class DetailView extends WatchUi.View {
         dc.clear();
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        var place = Application.Properties.getValue("place");
-        dc.drawText(cx, h * 0.12, Graphics.FONT_XTINY, place != null ? place : "", mid);
+        dc.drawText(cx, h * 0.12, Graphics.FONT_XTINY, Reading.placeName(r), mid);
 
         if (r == null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, _busy ? "Loading..." : "No data yet", mid);
+            dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, Refresh.busy ? "Loading..." : "No data yet", mid);
             return;
         }
 
@@ -97,7 +72,8 @@ class DetailView extends WatchUi.View {
         drawSparkline(dc, r, w, h, colour);
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.87, Graphics.FONT_XTINY, _busy ? "Refreshing..." : Reading.status(r), mid);
+        dc.drawText(cx, h * 0.87, Graphics.FONT_XTINY, Refresh.busy ? "Refreshing..." : Reading.status(r), mid);
+        Pages.drawDots(dc, 1);
     }
 
     private function avgText(r as Dictionary) as String {
@@ -149,29 +125,5 @@ class DetailView extends WatchUi.View {
         dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
         dc.fillCircle(x1, y1 - scale * s[s.size() - 1], 5);
         dc.setPenWidth(1);
-    }
-}
-
-class DetailDelegate extends WatchUi.BehaviorDelegate {
-    private var _view as DetailView;
-
-    function initialize(view as DetailView) {
-        BehaviorDelegate.initialize();
-        _view = view;
-    }
-
-    // Only the physical START button refreshes. A press of it arrives here as
-    // KEY_ENTER; a screen tap never does (tested in the simulator on both watches).
-    function onKeyPressed(keyEvent as KeyEvent) as Boolean {
-        if (keyEvent.getKey() == WatchUi.KEY_ENTER) {
-            _view.refreshNow();
-            return true;
-        }
-        return false;
-    }
-
-    // Both START and a screen tap also arrive here, so it must not refresh.
-    function onSelect() as Boolean {
-        return true;
     }
 }

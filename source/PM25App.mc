@@ -29,8 +29,8 @@ class PM25App extends Application.AppBase {
 
     function getInitialView() as [Views] or [Views, InputDelegates] {
         registerRefresh();
-        var view = new DetailView();
-        return [view, new DetailDelegate(view)];
+        MainLocation.updateFromGps();
+        return [new DetailView(), new PageDelegate(1)];
     }
 
     (:glance)
