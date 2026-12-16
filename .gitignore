@@ -1,14 +1,28 @@
-# Build output
+# Build output (anywhere, not just bin/)
 bin/
+gen/
+mir/
+internal-mir/
 *.prg
 *.iq
+*.prg.debug.xml
+*-settings.json
+*.log
 
-# Signing keys must never be committed
+# Signing keys and other secrets must never be committed
 *.der
 *.pem
+*.p12
+*.key
+id_rsa*
+.env
+.env.*
 
-.DS_Store
+# Watch settings files can hold a personal location
+*.set
 
-# Personal notes for Claude Code, never pushed
+# Personal notes and settings for Claude Code, never pushed
 CLAUDE.local.md
 .claude/settings.local.json
+
+.DS_Store
