@@ -11,7 +11,7 @@ module Gauge {
 
     function draw(dc as Dc, x as Numeric, y as Numeric, width as Numeric, height as Numeric, v as Numeric) as Void {
         var n = Bands.COLOURS.size();
-        var gap = 2;
+        var gap = 4;   // a clear space between the bands
         var seg = (width - gap * (n - 1)) / n.toFloat();
         for (var i = 0; i < n; i++) {
             dc.setColor(Bands.COLOURS[i], Graphics.COLOR_TRANSPARENT);
