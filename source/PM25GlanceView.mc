@@ -43,6 +43,6 @@ class PM25GlanceView extends WatchUi.GlanceView {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(0, h * 0.76, Graphics.FONT_GLANCE, label, Graphics.TEXT_JUSTIFY_LEFT | vc);
         dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(right, h * 0.76, Graphics.FONT_GLANCE_NUMBER, number, Graphics.TEXT_JUSTIFY_RIGHT | vc);
+        Digits.draw(dc, right, h * 0.76, number, Graphics.FONT_GLANCE_NUMBER, true);
     }
 }

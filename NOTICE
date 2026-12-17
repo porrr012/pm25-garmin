@@ -1,0 +1,10 @@
+PM2.5 glance for Garmin
+
+This app bundles digit images generated from the Roboto Regular font
+(resources-vivoactive5/fonts), used on the vivoactive 5 so its numbers match
+the Forerunner 170's built-in Roboto.
+
+Roboto
+Copyright 2011 Google Inc. All Rights Reserved.
+Licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0

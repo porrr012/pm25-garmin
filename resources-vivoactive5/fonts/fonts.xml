@@ -1,0 +1,6 @@
+<fonts>
+    <!-- Roboto Regular digits at the Forerunner 170's number sizes, made by
+         tools/make_number_fonts.py. The vivoactive 5 has no Roboto of its own. -->
+    <font id="NumMedium" filename="nummedium.fnt" antialias="true"/>
+    <font id="NumMild" filename="nummild.fnt" antialias="true"/>
+</fonts>

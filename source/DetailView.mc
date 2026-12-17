@@ -6,9 +6,13 @@ import Toybox.WatchUi;
 
 // Detail screen, page 1: place, big number, band, 24 h chart, freshness line.
 // Refreshing is shared with the favourites page (see Refresh in Pages.mc).
-class DetailView extends WatchUi.View {
+class DetailView extends ScrollView {
+    // Number fonts: medium, mild (see NumFonts.mc).
+    private var _nums as Array;
+
     function initialize() {
-        View.initialize();
+        ScrollView.initialize();
+        _nums = NumFonts.load();
     }
 
     // Open after a long gap: fetch now rather than wait for the background.
@@ -26,12 +30,22 @@ class DetailView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
 
+        // The place name sits inside the arc. It is centred if it fits between
+        // the arc's inner edges at the height of its letters, and scrolls in
+        // that space if not (as long names do on the other pages).
+        _scrolling = false;
+        var ny = h * 0.145;
+        var cap = dc.getFontHeight(Graphics.FONT_XTINY) * 0.35;   // about half the letter height
+        var inner = arcRadius(w, h) - 6;                           // just inside the thickest band
+        var dy = h / 2 - (ny - cap);
+        var room = 2 * Math.sqrt(inner * inner - dy * dy) - 4;     // less a small margin
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.12, Graphics.FONT_XTINY, Reading.placeName(r), mid);
+        drawName(dc, Reading.placeName(r), Graphics.FONT_XTINY, cx - room / 2, ny, room, true);
 
         if (r == null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, Refresh.busy ? "Loading..." : "No data yet", mid);
+            updateTimer();
             return;
         }
 
@@ -46,23 +60,26 @@ class DetailView extends WatchUi.View {
         var label = Bands.LABELS[band];
         var unit = "µg/m³";
         var avg = "24 h avg " + avgText(r);
-        var lw = dc.getTextWidthInPixels(label, Graphics.FONT_SMALL);
+        // One number size for every band, so it never jumps: medium for one and
+        // two digits, mild for three (100 and up, always "Unhealthy"), which also
+        // takes the word down a size so the pair clears the arc's right end.
+        var big = number.length() >= 3;
+        var lf = big ? Graphics.FONT_TINY : Graphics.FONT_SMALL;
+        var lw = dc.getTextWidthInPixels(label, lf);
         var aw = dc.getTextWidthInPixels(avg, Graphics.FONT_XTINY);
         var textW = lw > aw ? lw : aw;
         var gap = 10;
-        // A smaller number font when the pair is too wide for this row of the round screen.
-        var nf = Graphics.FONT_NUMBER_HOT;
-        var nw = dc.getTextWidthInPixels(number, nf);
-        if (nw + gap + textW > w * 0.74) {
-            nf = Graphics.FONT_NUMBER_MEDIUM;
-            nw = dc.getTextWidthInPixels(number, nf);
-        }
+        var nf = big ? _nums[1] : _nums[0];
+        var nw = Digits.width(dc, number, nf);
         var left = cx - (nw + gap + textW) / 2;
         var tx = left + nw + gap;
 
         dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(left, h * 0.31, nf, number, lv);
-        dc.drawText(tx, h * 0.245, Graphics.FONT_SMALL, label, lv);
+        Digits.draw(dc, left, h * 0.31, number, nf, false);
+        // The word stays white: the number, arc and chart already carry the
+        // colour, and white is the easiest to read (red and pale blue are not).
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(tx, h * 0.245, lf, label, lv);
 
         // The unit is only a reminder: smallest system font, dimmed.
         dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
@@ -76,39 +93,53 @@ class DetailView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, h * 0.87, Graphics.FONT_XTINY, Refresh.busy ? "Refreshing..." : Reading.status(r), mid);
         Pages.drawDots(dc, 1);
+        updateTimer();
     }
 
     // The band colours at about a third of their brightness, for the bands the
     // reading is not in.
     const DIM = [0x1B4456, 0x004F00, 0x595900, 0x592C00, 0x540A0A];
-    // The arc runs over the top of the screen, from 145 to 35 degrees
-    // (0 is three o'clock, counting anticlockwise), in five equal bands.
-    const ARC_START = 145.0;
-    const ARC_SPAN = 110.0;
+    // The arc runs over the top of the screen, from 140 to 40 degrees (0 is three
+    // o'clock, counting anticlockwise). Each band's length in degrees: the outer
+    // two are trimmed to three quarters, since readings that low or high are
+    // rare in Thailand, which keeps the arc's ends clear of the text.
+    const ARC_START = 140.0;
+    const ARC_SEGS = [15.3, 20.4, 20.4, 20.4, 15.3];
     const ARC_GAP = 2.0;
+
+    // Kept in from the edge so the dot is not clipped.
+    private function arcRadius(w as Number, h as Number) as Number {
+        return (w < h ? w : h) / 2 - 12;
+    }
 
     // A gauge along the top rim: the reading's band bright and thicker, the
     // others dim, and a white dot at the reading within its band.
     private function drawArc(dc as Dc, v as Numeric, w as Number, h as Number, colour as Number) as Void {
         var cx = w / 2;
         var cy = h / 2;
-        var rad = (w < h ? w : h) / 2 - 12;   // kept in from the edge so the dot is not clipped
+        var rad = arcRadius(w, h);
         var n = DIM.size();
-        var seg = (ARC_SPAN - ARC_GAP * (n - 1)) / n;
         var band = Bands.indexOf(v);
+        var a0 = ARC_START;
+        var bandStart = ARC_START;
         for (var i = 0; i < n; i++) {
-            var a0 = ARC_START - i * (seg + ARC_GAP);
+            if (i == band) {
+                bandStart = a0;
+            }
             dc.setPenWidth(i == band ? 10 : 6);
             dc.setColor(i == band ? colour : DIM[i], Graphics.COLOR_TRANSPARENT);
-            dc.drawArc(cx, cy, rad, Graphics.ARC_CLOCKWISE, a0, a0 - seg);
+            dc.drawArc(cx, cy, rad, Graphics.ARC_CLOCKWISE, a0, a0 - ARC_SEGS[i]);
+            a0 -= ARC_SEGS[i] + ARC_GAP;
         }
         dc.setPenWidth(1);
 
         var lo = band == 0 ? 0.0 : Bands.LIMITS[band - 1];
         var hi = band < n - 1 ? Bands.LIMITS[band] : Gauge.TOP;
+        // Proportional within the band, held at the ends: 0 and below at the
+        // start of blue, 150 and above at the end of red, never off the arc.
         var f = (v - lo) / (hi - lo);
         f = f < 0 ? 0.0 : (f > 1 ? 1.0 : f);
-        var a = Math.toRadians(ARC_START - band * (seg + ARC_GAP) - f * seg);
+        var a = Math.toRadians(bandStart - f * ARC_SEGS[band]);
         var x = cx + rad * Math.cos(a);
         var y = cy - rad * Math.sin(a);
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);

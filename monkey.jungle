@@ -1,1 +1,6 @@
 project.manifest = manifest.xml
+
+# Number fonts on the main page (source/NumFonts.mc): the Forerunner uses its
+# own Roboto, the vivoactive the bundled Roboto digits.
+fr170m.excludeAnnotations = bundledNumbers
+vivoactive5.excludeAnnotations = systemNumbers

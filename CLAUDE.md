@@ -37,10 +37,21 @@ which git ignores.
 - Pages, in order: Main location, Favourites (only if any are chosen), Ranking.
   DOWN / swipe up goes to the next page and wraps round. Dots on the right show the pages.
 - Main page: place, number, band, unit, 24 h average, band-coloured 24 h chart.
-  An arc gauge runs along the top rim: five equal bands, the reading's band bright
-  and thicker, the rest dim, and a white dot at the reading. The chart has faint
-  grey lines every 3 hours and the time every 6 hours (Thai clock hours); a time
-  label that the round edge would cut off is left out.
+  - Arc gauge along the top rim (140 to 40 degrees): the outer two bands are
+    trimmed to three quarters of the middle ones, since such low and high readings
+    are rare. The reading's band is bright and thicker, the rest dim; a white dot
+    sits proportionally within the band, held at the ends (0 and 150).
+  - Place name inside the arc: centred if it fits between the arc's inner edges,
+    otherwise it scrolls in that space (ScrollView). Placed so the gaps to the
+    arc and to the band word are about equal.
+  - Number in the band colour, band word in white. Number size never changes
+    between bands: numberMedium for 1-2 digits, numberMild (and a smaller word)
+    for 3 digits. `source/Digits.mc` gives "1" a narrower slot so spacing is even.
+  - Number fonts are Roboto on both watches: the Forerunner's own, and bundled
+    digits on the vivoactive (`source/NumFonts.mc`, `resources-vivoactive5/fonts`,
+    made by `tools/make_number_fonts.py`; monkey.jungle picks one per watch).
+  - Chart: faint grey lines every 3 hours and the time every 6 hours (Thai
+    clock hours); a time label that the round edge would cut off is left out.
 - Favourites: up to 5 districts. 1 favourite gets the full layout; 2 to 5 are rows of
   name and number. Long names scroll. Favourites outside the main location's
   province show "Not in this area".
@@ -64,6 +75,10 @@ which git ignores.
 - `source/Pages.mc`: Refresh, page order and dots, PageDelegate, ScrollView base
 - `source/DetailView.mc`, `source/Favourites.mc`, `source/Ranking.mc`: the three pages
 - `source/Settings.mc`: settings menu, pickers, MainLocation (GPS and district centre)
+- `source/Gauge.mc`: the glance's band bar; `source/Digits.mc`: number drawing with
+  even spacing; `source/NumFonts.mc`: number fonts per watch
+- `resources-vivoactive5/fonts`: bundled Roboto digits (Apache 2.0, see NOTICE);
+  regenerate with `tools/make_number_fonts.py`
 - `resources/settings/properties.xml`: default lat, lng, place (Pathum Wan, central
   Bangkok), used until a main location is chosen on the watch
 
