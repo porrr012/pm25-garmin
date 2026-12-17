@@ -26,11 +26,12 @@ which git ignores.
 - Only the physical START button refreshes (`onKeyPressed` KEY_ENTER). A screen tap
   must not refresh.
 - Glance text: white title and band word; only the number is in band colour.
-  Glance layout: title and time, then a thin gauge bar (`source/Gauge.mc`: five
-  equal band segments with clear gaps, white tick at the reading), then the band
-  word on the left and the number right-aligned with the end of the bar. The bar
-  runs to the glance area's right edge (less 12 px), so it may be cut off in the
-  top row of the glance list; it is designed for the middle row.
+  Glance layout: "PM2.5" left and the time right; a thin gauge bar
+  (`source/Gauge.mc`: five equal bands, 4 px gaps, white tick at the reading);
+  the band word left and the number right. The time and number line up with the
+  end of the bar, which runs to the glance area's right edge less 12 px. It is
+  designed for the middle row of the glance list; in the top row the round
+  screen cuts off the right end, time included.
 
 ## How the app works
 - Pages, in order: Main location, Favourites (only if any are chosen), Ranking.
