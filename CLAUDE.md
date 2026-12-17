@@ -26,11 +26,17 @@ which git ignores.
 - Only the physical START button refreshes (`onKeyPressed` KEY_ENTER). A screen tap
   must not refresh.
 - Glance text: white title and band word; only the number is in band colour.
+  Below it, a thin gauge bar (`source/Gauge.mc`): five equal band segments in the
+  band colours, with a white tick at the reading.
 
 ## How the app works
 - Pages, in order: Main location, Favourites (only if any are chosen), Ranking.
   DOWN / swipe up goes to the next page and wraps round. Dots on the right show the pages.
 - Main page: place, number, band, unit, 24 h average, band-coloured 24 h chart.
+  An arc gauge runs along the top rim: five equal bands, the reading's band bright
+  and thicker, the rest dim, and a white dot at the reading. The chart has faint
+  grey lines every 3 hours and the time every 6 hours (Thai clock hours); a time
+  label that the round edge would cut off is left out.
 - Favourites: up to 5 districts. 1 favourite gets the full layout; 2 to 5 are rows of
   name and number. Long names scroll. Favourites outside the main location's
   province show "Not in this area".

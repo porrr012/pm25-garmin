@@ -1,6 +1,7 @@
 import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.WatchUi;
 
 // Detail screen, page 1: place, big number, band, 24 h chart, freshness line.
@@ -69,11 +70,51 @@ class DetailView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(tx, h * 0.385, Graphics.FONT_XTINY, avg, lv);
 
+        drawArc(dc, r["v"], w, h, colour);
         drawSparkline(dc, r, w, h, colour);
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, h * 0.87, Graphics.FONT_XTINY, Refresh.busy ? "Refreshing..." : Reading.status(r), mid);
         Pages.drawDots(dc, 1);
+    }
+
+    // The band colours at about a third of their brightness, for the bands the
+    // reading is not in.
+    const DIM = [0x1B4456, 0x004F00, 0x595900, 0x592C00, 0x540A0A];
+    // The arc runs over the top of the screen, from 145 to 35 degrees
+    // (0 is three o'clock, counting anticlockwise), in five equal bands.
+    const ARC_START = 145.0;
+    const ARC_SPAN = 110.0;
+    const ARC_GAP = 2.0;
+
+    // A gauge along the top rim: the reading's band bright and thicker, the
+    // others dim, and a white dot at the reading within its band.
+    private function drawArc(dc as Dc, v as Numeric, w as Number, h as Number, colour as Number) as Void {
+        var cx = w / 2;
+        var cy = h / 2;
+        var rad = (w < h ? w : h) / 2 - 12;   // kept in from the edge so the dot is not clipped
+        var n = DIM.size();
+        var seg = (ARC_SPAN - ARC_GAP * (n - 1)) / n;
+        var band = Bands.indexOf(v);
+        for (var i = 0; i < n; i++) {
+            var a0 = ARC_START - i * (seg + ARC_GAP);
+            dc.setPenWidth(i == band ? 10 : 6);
+            dc.setColor(i == band ? colour : DIM[i], Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(cx, cy, rad, Graphics.ARC_CLOCKWISE, a0, a0 - seg);
+        }
+        dc.setPenWidth(1);
+
+        var lo = band == 0 ? 0.0 : Bands.LIMITS[band - 1];
+        var hi = band < n - 1 ? Bands.LIMITS[band] : Gauge.TOP;
+        var f = (v - lo) / (hi - lo);
+        f = f < 0 ? 0.0 : (f > 1 ? 1.0 : f);
+        var a = Math.toRadians(ARC_START - band * (seg + ARC_GAP) - f * seg);
+        var x = cx + rad * Math.cos(a);
+        var y = cy - rad * Math.sin(a);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, 10);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, 8);
     }
 
     private function avgText(r as Dictionary) as String {
@@ -87,8 +128,8 @@ class DetailView extends WatchUi.View {
         }
         var x0 = w * 0.12;
         var x1 = w * 0.88;
-        var y0 = h * 0.48;   // top of the chart
-        var y1 = h * 0.78;   // bottom of the chart
+        var y0 = h * 0.46;   // top of the chart
+        var y1 = h * 0.72;   // bottom of the chart, leaving room for the times below
         var top = 40.0;      // always at least 40, so small wobbles stay small
         for (var i = 0; i < s.size(); i++) {
             if (s[i] > top) {
@@ -98,6 +139,34 @@ class DetailView extends WatchUi.View {
         var step = (x1 - x0) / (s.size() - 1);
         var scale = (y1 - y0) / top;
         var stale = Reading.isStale(r);
+
+        // Faint lines every 3 hours and the time every 6 hours, on Thai clock
+        // hours. The points are hourly and the newest is at the reading time.
+        var hm = r["hm"];
+        if (hm instanceof String && hm.length() >= 2) {
+            var last = hm.substring(0, 2).toNumber();
+            if (last != null) {
+                var ly = h * 0.765;
+                // Half the visible width of the round screen at the labels' row,
+                // so a label that would be cut off by the edge is left out.
+                var dy = ly - h / 2;
+                var half = Math.sqrt((w / 2) * (w / 2) - dy * dy);
+                var lw = dc.getTextWidthInPixels("00", Graphics.FONT_XTINY);
+                for (var i = 0; i < s.size(); i++) {
+                    var hour = (last - (s.size() - 1 - i) + 48) % 24;
+                    if (hour % 3 == 0) {
+                        var x = x0 + step * i;
+                        dc.setColor(0x242424, Graphics.COLOR_TRANSPARENT);
+                        dc.drawLine(x, y0 - 4, x, y1);
+                        if (hour % 6 == 0 && (x - w / 2).abs() + lw / 2 + 4 < half) {
+                            dc.setColor(0x6E6E6E, Graphics.COLOR_TRANSPARENT);
+                            dc.drawText(x, ly, Graphics.FONT_XTINY, hour.format("%02d"),
+                                        Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+                        }
+                    }
+                }
+            }
+        }
 
         // Each segment is split where it crosses a band limit, and each piece is
         // drawn in its band colour (dark grey for the whole line when stale).
