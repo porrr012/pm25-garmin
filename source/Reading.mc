@@ -7,7 +7,8 @@ import Toybox.Time;
 (:glance)
 module Reading {
     const STALE_SECS = 7200;      // older than 2 h: dim the number and the chart
-    const REFRESH_SECS = 3600;    // older than 1 h when opened: fetch now
+    const REFRESH_SECS = 1800;    // last fetch over 30 min ago when a page opens: fetch now
+    const RETRY_SECS = 300;       // after a failed fetch, wait 5 min before a page tries again
 
     function load() as Dictionary? {
         return Storage.getValue("reading");
@@ -15,6 +16,13 @@ module Reading {
 
     function age(r as Dictionary) as Number {
         return Time.now().value() - r["t"];
+    }
+
+    // Seconds since the last successful fetch. A reading saved before "ft"
+    // existed falls back to the reading's own age.
+    function sinceFetch(r as Dictionary) as Number {
+        var ft = r["ft"];
+        return ft != null ? Time.now().value() - ft : age(r);
     }
 
     function isStale(r as Dictionary) as Boolean {

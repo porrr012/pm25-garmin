@@ -73,6 +73,9 @@ module Fetcher {
             "v" => v,
             "avg" => num(d["pm25Avg24hrs"]),
             "t" => t,
+            // When this fetch succeeded: pages use it to avoid fetching again
+            // on every page change, as "t" can be over an hour old.
+            "ft" => Time.now().value(),
             "hm" => hm,
             "s" => series
         };

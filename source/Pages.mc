@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -10,6 +11,9 @@ module Refresh {
     // Set when the main location or the favourites change: fetch again as
     // soon as possible, even if a fetch is already running.
     var pending as Boolean = false;
+    // When the last fetch was started (successful or not), so a failing
+    // connection is not retried on every page change.
+    var lastTry as Number = 0;
 
     // START button: always fetch, and show that it is working.
     function now() as Void {
@@ -18,14 +22,18 @@ module Refresh {
         }
         busy = true;
         pending = false;
+        lastTry = Time.now().value();
         Fetcher.request(new Lang.Method(Refresh, :onReply));
         WatchUi.requestUpdate();
     }
 
-    // Opening a page after a long gap, or after a setting changed: fetch now.
+    // Opening a page more than 30 minutes after the last successful fetch, or
+    // after a setting changed: fetch now. Judged by the fetch time, not the
+    // reading's own hour, which GISTDA publishes several minutes late.
     function ifNeeded() as Void {
         var r = Reading.load();
-        if (r == null || Reading.age(r) > Reading.REFRESH_SECS || pending) {
+        var due = r == null || Reading.sinceFetch(r) > Reading.REFRESH_SECS;
+        if (pending || (due && Time.now().value() - lastTry > Reading.RETRY_SECS)) {
             now();
         }
     }
