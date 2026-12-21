@@ -3,6 +3,21 @@ import Toybox.Communications;
 import Toybox.Application;
 import Toybox.Application.Storage;
 import Toybox.Time;
+import Toybox.Weather;
+
+// The main location's [lat, lng]: a chosen district's centre or the last GPS
+// fix, saved in storage; until one is chosen, the defaults in the app settings.
+// Used by the request and by the glance, so it is kept apart and small.
+(:background :glance)
+module Where {
+    function coords() as Array {
+        var main = Storage.getValue("main");
+        if (main instanceof Dictionary && main["lat"] != null && main["lng"] != null) {
+            return [main["lat"], main["lng"]];
+        }
+        return [Application.Properties.getValue("lat"), Application.Properties.getValue("lng")];
+    }
+}
 
 // One request to GISTDA, shared by the background service and the detail screen.
 (:background)
@@ -10,17 +25,18 @@ module Fetcher {
     const URL = "https://pm25.gistda.or.th/rest/getPm25byLocation";
     const BANGKOK_OFFSET = 7 * 3600;
 
-    // The main location: a chosen district's centre or the last GPS fix, saved
-    // in storage; until one is chosen, the defaults in the app settings.
+    const WEATHER_FRESH = 6 * 3600;   // a weather location older than this is ignored
+    const NEW_CITY = 0.1;             // degrees, about 11 km: the user has moved city
+
+    // Where the request in flight was made, so the reading can say which
+    // place it belongs to; and the weather's observation time, when the place
+    // came from the phone's weather rather than the saved main location.
+    var _at as Array? = null;
+    var _atw as Number? = null;
+
     function request(callback as Method) as Void {
-        var lat = Application.Properties.getValue("lat");
-        var lng = Application.Properties.getValue("lng");
-        var main = Storage.getValue("main");
-        if (main instanceof Dictionary && main["lat"] != null && main["lng"] != null) {
-            lat = main["lat"];
-            lng = main["lng"];
-        }
-        var params = {"lat" => lat, "lng" => lng};
+        _at = requestCoords();
+        var params = {"lat" => _at[0], "lng" => _at[1]};
         var options = {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
@@ -28,9 +44,47 @@ module Fetcher {
         Communications.makeWebRequest(URL, params, options, callback);
     }
 
+    // The saved main location, except in "Current location" mode when the
+    // phone's weather location is newer, under 6 hours old and in another city
+    // (over about 11 km away). The weather location is only accurate to about
+    // a city, so a precise GPS fix nearby is kept. Works in the background,
+    // which cannot use GPS, so the place follows the user when travelling.
+    function requestCoords() as Array {
+        _atw = null;
+        var c = Where.coords();
+        var m = Storage.getValue("main");
+        if (!(m instanceof Dictionary) || !(Toybox has :Weather)) {
+            return c;
+        }
+        var main = m as Dictionary;
+        if (!"gps".equals(main["mode"])) {
+            return c;
+        }
+        var w = Weather.getCurrentConditions();
+        if (w == null || w.observationLocationPosition == null || w.observationTime == null) {
+            return c;
+        }
+        var t = w.observationTime.value();
+        var mw = main["when"];
+        if (Time.now().value() - t > WEATHER_FRESH || (mw != null && t <= mw)) {
+            return c;
+        }
+        var d = w.observationLocationPosition.toDegrees();
+        var lat = d[0].toFloat();
+        var lng = d[1].toFloat();
+        if (c[0] != null && c[1] != null
+                && (c[0] - lat).abs() < NEW_CITY && (c[1] - lng).abs() < NEW_CITY) {
+            return c;
+        }
+        _atw = t;
+        return [lat, lng];
+    }
+
     // Returns a small dictionary on success, or null if the reply is unusable.
     // Keys: v (live PM2.5), avg (24 h average), t (reading time, epoch seconds),
-    // hm ("HH:MM", Thai local time), s (up to 24 values, oldest first).
+    // hm ("HH:MM", Thai local time), s (up to 24 values, oldest first),
+    // at ([lat, lng] the request was made for), atw (the weather's time when
+    // that place came from the phone's weather, else null).
     function parse(code as Number, body) as Dictionary? {
         if (code != 200 || !(body instanceof Dictionary)) {
             return null;
@@ -77,7 +131,9 @@ module Fetcher {
             // on every page change, as "t" can be over an hour old.
             "ft" => Time.now().value(),
             "hm" => hm,
-            "s" => series
+            "s" => series,
+            "at" => _at,
+            "atw" => _atw
         };
         var loc = d["loc"];
         if (loc instanceof Dictionary) {

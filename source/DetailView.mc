@@ -26,6 +26,13 @@ class DetailView extends ScrollView {
         var cx = w / 2;
         var mid = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         var r = Reading.load();
+        // After the main location changed, the saved reading is the old
+        // place's: it is not shown. The page waits for the new place, and if
+        // that fetch fails it says so and offers START (the old reading is
+        // kept in storage, just not shown under the new place).
+        if (r != null && !Reading.isForMain(r)) {
+            r = null;
+        }
 
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
@@ -44,7 +51,12 @@ class DetailView extends ScrollView {
 
         if (r == null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, Refresh.busy ? "Loading..." : "No data yet", mid);
+            var waiting = Refresh.busy || Refresh.pending;
+            dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, waiting ? "Loading..." : "No data yet", mid);
+            if (!waiting) {
+                dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+                dc.drawText(cx, h * 0.6, Graphics.FONT_XTINY, "Press START to try again", mid);
+            }
             updateTimer();
             return;
         }

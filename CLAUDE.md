@@ -60,9 +60,20 @@ which git ignores.
 - Settings: hold UP (Forerunner) or hold the bottom button (vivoactive).
   - Main location: "Current location" (last GPS fix, read when the app opens; the
     background cannot read GPS), a grey line, then the province's districts.
+  - "Current location" also follows the phone's weather location
+    (`Fetcher.requestCoords`), which the background can read: used when it is
+    newer than the saved place, under 6 hours old and over about 11 km away (a
+    new city; it is only city-accurate, so a precise fix nearby is kept). The
+    reply carries it ("atw") and `Reading.apply` saves it as the main location.
     A district uses the centre of GISTDA's `getbbox` box, which has its lat and lng
     labels swapped (told apart by value).
   - Favourites: tick list, refuses a 6th with an "Up to 5" message.
+- Changing the main location fetches at once. Each reading keeps the lat and lng
+  it was fetched for ("at"), and the saved reading is marked "moved" when the
+  main location changes. The old place's numbers are never shown for the new
+  place: the main page shows the new name and "Loading...", then "No data yet /
+  Press START to try again" if that fetch fails; the glance shows "No data" and
+  "--" with an empty gauge. The old reading stays in storage, untouched.
 - One GISTDA `getPm25byLocation` reply feeds every page: the main reading plus
   `pm25_amphoe`, every district in the province.
 
@@ -89,6 +100,8 @@ which git ignores.
    (about 30 KB of 61 KB still free after parsing, with 5 favourites). No relay needed.
 3. Open: glance in the middle row of the glance list on a real watch (the top row may
    clip on round screens, which is acceptable).
+4. Open: on a real watch in "Current location" mode, the weather location moves
+   the main location to a new city within about 30 minutes of arriving.
 
 ## Style
 UK English. Avoid em-dashes in text and comments. In Monkey C, compare strings with

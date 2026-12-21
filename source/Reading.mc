@@ -49,18 +49,63 @@ module Reading {
         for (var i = 0; i < keys.size(); i++) {
             result.remove(keys[i]);
         }
+        // In "Current location" mode the request may have used the phone's
+        // weather location (the background cannot save it, so it is saved
+        // here): it becomes the current location.
+        var atw = result["atw"];
+        result.remove("atw");
+        var main = Storage.getValue("main");
+        if (atw != null && main instanceof Dictionary && "gps".equals(main["mode"])) {
+            Storage.setValue("main", {"mode" => "gps", "lat" => result["at"][0], "lng" => result["at"][1], "when" => atw});
+        }
+        // A reply for a place the user has since moved away from.
+        if (!isForMain(result)) {
+            result["moved"] = true;
+        }
         Storage.setValue("reading", result);
     }
 
+    // After the main location changed: mark the saved reading as belonging to
+    // another place (or unmark it when the user goes back). The values stay,
+    // and the glance can tell from the "reading" key alone.
+    function markMoved() as Void {
+        var r = load();
+        if (r == null) {
+            return;
+        }
+        if (isForMain(r)) {
+            r.remove("moved");
+        } else {
+            r["moved"] = true;
+        }
+        Storage.setValue("reading", r);
+    }
+
+    // True if the reading was fetched for the current main location. A reading
+    // saved before "at" existed is taken as a match.
+    function isForMain(r as Dictionary) as Boolean {
+        var at = r["at"];
+        if (!(at instanceof Array) || at[0] == null || at[1] == null) {
+            return true;
+        }
+        var c = Where.coords();
+        return c[0] != null && c[1] != null
+            && (at[0] - c[0]).abs() < 0.001 && (at[1] - c[1]).abs() < 0.001;
+    }
+
     // The main location's name: the chosen district, otherwise the district
-    // GISTDA placed the reading in, otherwise the default from the settings.
+    // GISTDA placed the reading in, otherwise "Current location" while a GPS
+    // place has no reading, otherwise the default from the settings.
     function placeName(r as Dictionary?) as String {
         var main = Storage.getValue("main");
         if (main instanceof Dictionary && "district".equals(main["mode"]) && main["name"] != null) {
             return main["name"];
         }
-        if (r != null && r["place"] != null) {
+        if (r != null && r["place"] != null && isForMain(r)) {
             return r["place"];
+        }
+        if (main instanceof Dictionary && "gps".equals(main["mode"])) {
+            return "Current location";
         }
         var p = Application.Properties.getValue("place");
         return p != null ? p : "";

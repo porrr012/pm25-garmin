@@ -30,9 +30,11 @@ module Refresh {
     // Opening a page more than 30 minutes after the last successful fetch, or
     // after a setting changed: fetch now. Judged by the fetch time, not the
     // reading's own hour, which GISTDA publishes several minutes late.
+    // A reading for an earlier main location is due at once (the app may have
+    // closed before the new place's fetch finished).
     function ifNeeded() as Void {
         var r = Reading.load();
-        var due = r == null || Reading.sinceFetch(r) > Reading.REFRESH_SECS;
+        var due = r == null || Reading.sinceFetch(r) > Reading.REFRESH_SECS || !Reading.isForMain(r);
         if (pending || (due && Time.now().value() - lastTry > Reading.RETRY_SECS)) {
             now();
         }

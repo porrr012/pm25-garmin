@@ -15,12 +15,18 @@ module Gauge {
     // and every gap exactly GAP, so the spacing is even.
     const GAP = 4;
 
-    function draw(dc as Dc, x as Number, y as Number, width as Number, height as Number, v as Numeric) as Number {
+    // With no reading (v null) the bands are drawn without a tick.
+    function draw(dc as Dc, x as Number, y as Number, width as Number, height as Number, v as Numeric?) as Number {
         var n = Bands.COLOURS.size();
         var seg = (width - GAP * (n - 1)) / n;   // whole pixels
         for (var i = 0; i < n; i++) {
             dc.setColor(Bands.COLOURS[i], Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(x + i * (seg + GAP), y, seg, height);
+        }
+        var end = x + n * seg + GAP * (n - 1);
+        if (v == null) {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            return end;
         }
 
         var band = Bands.indexOf(v);
@@ -36,6 +42,6 @@ module Gauge {
         dc.fillRectangle(tx - 3, y - over, 7, height + over * 2);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.fillRectangle(tx - 1, y - over + 1, 3, height + over * 2 - 2);
-        return x + n * seg + GAP * (n - 1);
+        return end;
     }
 }

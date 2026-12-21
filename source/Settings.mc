@@ -4,6 +4,7 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Position;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.WatchUi;
 
 // The main location, kept in storage as
@@ -25,6 +26,9 @@ module MainLocation {
         if (m != null && "gps".equals(m["mode"])) {
             return "Current location";
         }
+        if (m != null && m["name"] != null) {
+            return m["name"];
+        }
         return Reading.placeName(Reading.load());
     }
 
@@ -42,7 +46,8 @@ module MainLocation {
     function useGps() as Void {
         var m = get();
         var old = m != null ? m : {};
-        Storage.setValue("main", {"mode" => "gps", "lat" => old["lat"], "lng" => old["lng"]});
+        Storage.setValue("main", {"mode" => "gps", "lat" => old["lat"], "lng" => old["lng"], "when" => old["when"]});
+        Reading.markMoved();
         updateFromGps();
         Refresh.pending = true;
         if (Position has :enableLocationEvents) {
@@ -66,8 +71,15 @@ module MainLocation {
     }
 
     // Saves a usable fix; true if it moved the location (by about 1 km or more).
+    // A fix older than the saved place (which may have come from the phone's
+    // weather, see Fetcher.requestCoords) is not used.
     function save(info as Position.Info?) as Boolean {
         if (info == null || info.position == null || info.accuracy == Position.QUALITY_NOT_AVAILABLE) {
+            return false;
+        }
+        var when = info.when != null ? info.when.value() : Time.now().value();
+        var m0 = get();
+        if (m0 != null && "gps".equals(m0["mode"]) && m0["when"] != null && when <= m0["when"]) {
             return false;
         }
         var d = info.position.toDegrees();
@@ -80,10 +92,16 @@ module MainLocation {
         var moved = m == null || m["lat"] == null
             || (m["lat"] - lat).abs() > 0.01 || (m["lng"] - lng).abs() > 0.01;
         if (moved) {
-            Storage.setValue("main", {"mode" => "gps", "lat" => lat, "lng" => lng});
+            Storage.setValue("main", {"mode" => "gps", "lat" => lat, "lng" => lng, "when" => when});
+            Reading.markMoved();
             if (m != null && m["lat"] != null) {
                 Refresh.pending = true;
             }
+        } else {
+            // Same place, newer fix: remember its time, so an older weather
+            // location does not replace it.
+            m["when"] = when;
+            Storage.setValue("main", m);
         }
         return moved;
     }
@@ -108,6 +126,7 @@ module MainLocation {
             return;
         }
         Storage.setValue("main", {"mode" => "district", "id" => p[0], "name" => p[1], "lat" => c[0], "lng" => c[1]});
+        Reading.markMoved();
         Settings.updateLabels();
         Refresh.pending = true;
         Refresh.now();

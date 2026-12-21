@@ -26,6 +26,15 @@ class PM25GlanceView extends WatchUi.GlanceView {
             return;
         }
 
+        // The main location changed and the new place has no reading yet:
+        // an empty gauge and "--", not the old place's number.
+        if (r["moved"] == true) {
+            var end = Gauge.draw(dc, 0, (h * 0.475).toNumber(), dc.getWidth() - 12, 5, null);
+            dc.drawText(0, h * 0.76, Graphics.FONT_GLANCE, "No data", Graphics.TEXT_JUSTIFY_LEFT | vc);
+            dc.drawText(end, h * 0.76, Graphics.FONT_GLANCE_NUMBER, "--", Graphics.TEXT_JUSTIFY_RIGHT | vc);
+            return;
+        }
+
         var band = Bands.indexOf(r["v"]);
         var colour = Reading.isStale(r) ? Graphics.COLOR_DK_GRAY : Bands.COLOURS[band];
         var number = r["v"].format("%.0f");
