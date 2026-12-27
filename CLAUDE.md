@@ -102,10 +102,24 @@ which git ignores.
 - `source/Settings.mc`: settings menu, pickers, MainLocation (GPS and district centre)
 - `source/Gauge.mc`: the glance's band bar; `source/Digits.mc`: number drawing with
   even spacing; `source/NumFonts.mc`: number fonts per watch
+- `tools/sim/`: simulator build, run and screenshot scripts (see Simulator testing)
 - `resources-vivoactive5/fonts`: bundled Roboto digits (Apache 2.0, see NOTICE);
   regenerate with `tools/make_number_fonts.py`
 - `resources/settings/properties.xml`: default lat, lng, place (Pathum Wan, central
   Bangkok), used until a main location is chosen on the watch
+
+## Simulator testing
+Scripts in `tools/sim/` (macOS; output in `bin/sim/`, which git ignores):
+- `build.sh DEVICE [DIR] [NAME]`: debug build of the project, or of a test copy.
+- `run.sh DEVICE [PRG] [SECONDS]`: runs it (starts the simulator if needed),
+  waits, prints its `println` output.
+- `shot.sh OUT.png`: captures the simulator window (screen must be unlocked).
+- `mode.sh normal|glance`: open the pages or the glance.
+- `copy.sh`: a throwaway copy of the project for test-only edits (forced
+  readings, logging, opening on another page); never edit the real source to test.
+Key presses and taps cannot be sent to the simulator; test such paths by
+forcing state in a test copy. The simulator shares app storage between the
+two watches, so reset any state a test depends on.
 
 ## Checks
 1. Done: `graphHistory24hrs` is oldest first, timestamps look like
