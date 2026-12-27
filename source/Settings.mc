@@ -10,10 +10,9 @@ import Toybox.WatchUi;
 // The main location, kept in storage as
 // {"mode" => "gps" or "district", "id", "name", "lat", "lng"}.
 // Fetcher reads lat and lng; until a choice is made it uses the app settings.
+// A district picked offline has no lat and lng until Fetcher looks up its
+// centre (see Fetcher.request).
 module MainLocation {
-    const BBOX_URL = "https://pm25.gistda.or.th/rest/getbbox";
-
-    var _pending as Array? = null;   // [id, name] waiting for its centre
 
     function get() as Dictionary? {
         var m = Storage.getValue("main");
@@ -42,8 +41,18 @@ module MainLocation {
         return m != null && "district".equals(m["mode"]) ? m["id"] : null;
     }
 
+    // Before the main location changes: remember a district's centre, so
+    // picking it again needs no lookup (and works offline).
+    function keepCentre() as Void {
+        var m = get();
+        if (m != null && "district".equals(m["mode"]) && m["lat"] != null && m["lng"] != null) {
+            Reading.rememberCentre(m["id"], [m["lat"], m["lng"]]);
+        }
+    }
+
     // Current location: the watch's last fix now, then a fresh fix when it comes.
     function useGps() as Void {
+        keepCentre();
         var m = get();
         var old = m != null ? m : {};
         Storage.setValue("main", {"mode" => "gps", "lat" => old["lat"], "lng" => old["lng"], "when" => old["when"]});
@@ -85,7 +94,7 @@ module MainLocation {
         var d = info.position.toDegrees();
         var lat = d[0].toFloat();
         var lng = d[1].toFloat();
-        if (lat < -90 || lat > 90 || (lat == 0 && lng == 0)) {
+        if (!Where.inThailand(lat, lng)) {
             return false;
         }
         var m = get();
@@ -106,54 +115,23 @@ module MainLocation {
         return moved;
     }
 
-    // A district: ask GISTDA for its bounding box and use the centre.
+    // A district: saved at once, with its centre if it is already known.
+    // Otherwise the next fetch looks the centre up first (Fetcher.request),
+    // so picking works offline and fills in when the phone is back.
     function useDistrict(id, name as String) as Void {
-        _pending = [id, name];
-        Communications.makeWebRequest(BBOX_URL, {"id" => id},
-            {:method => Communications.HTTP_REQUEST_METHOD_GET,
-             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON},
-            new Lang.Method(MainLocation, :onBbox) as Method);
-    }
-
-    function onBbox(code as Number, body) as Void {
-        var p = _pending;
-        _pending = null;
-        var c = code == 200 ? centre(body) : null;
-        if (p == null || c == null) {
-            if (WatchUi has :showToast) {
-                WatchUi.showToast("Could not load", null);
-            }
-            return;
+        keepCentre();
+        var m = {"mode" => "district", "id" => id, "name" => name};
+        var c = Reading.knownCentre(id);
+        if (c != null) {
+            m["lat"] = c[0];
+            m["lng"] = c[1];
         }
-        Storage.setValue("main", {"mode" => "district", "id" => p[0], "name" => p[1], "lat" => c[0], "lng" => c[1]});
+        Storage.setValue("main", m);
         Reading.markMoved();
-        Settings.updateLabels();
         Refresh.pending = true;
         Refresh.now();
     }
 
-    // GISTDA swaps the latitude and longitude labels in this reply, so the
-    // two are told apart by value: in Thailand latitude is below 30 and
-    // longitude above 90.
-    function centre(body) as Array? {
-        if (!(body instanceof Dictionary) || !(body["data"] instanceof Array) || body["data"].size() == 0) {
-            return null;
-        }
-        var b = body["data"][0];
-        if (!(b instanceof Dictionary)) {
-            return null;
-        }
-        var a1 = Fetcher.num(b["minlat"]);
-        var a2 = Fetcher.num(b["maxlat"]);
-        var b1 = Fetcher.num(b["minlng"]);
-        var b2 = Fetcher.num(b["maxlng"]);
-        if (a1 == null || a2 == null || b1 == null || b2 == null) {
-            return null;
-        }
-        var x = (a1 + a2) / 2;
-        var y = (b1 + b2) / 2;
-        return x < y ? [x, y] : [y, x];
-    }
 }
 
 module Settings {
@@ -162,6 +140,8 @@ module Settings {
 
     // Hold UP: Main location and Favourites.
     function open() as Void {
+        // The main page stops showing how to get here (see DetailView).
+        Storage.setValue("seenSettings", true);
         menu = new WatchUi.Menu2({:title => "Settings"});
         menu.addItem(new WatchUi.MenuItem("Main location", "", :main, null));
         menu.addItem(new WatchUi.MenuItem("Favourites", "", :favs, null));
@@ -309,7 +289,12 @@ class LocationItem extends WatchUi.CustomMenuItem {
         var h = dc.getHeight();
         var cx = dc.getWidth() - sw / 2;
         var focused = isFocused();
+        // Step down one size at a time, so a focused row that is too wide for
+        // the larger font is never smaller than it is when not focused.
         var font = focused ? Graphics.FONT_SMALL : Graphics.FONT_TINY;
+        if (focused && dc.getTextWidthInPixels(name, font) > sw * 0.7) {
+            font = Graphics.FONT_TINY;
+        }
         if (dc.getTextWidthInPixels(name, font) > sw * 0.7) {
             font = Graphics.FONT_XTINY;
         }

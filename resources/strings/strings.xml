@@ -1,3 +1,6 @@
 <strings>
     <string id="AppName">PM2.5</string>
+    <!-- Main page bottom line until settings are first opened. The vivoactive
+         has its own text (resources-vivoactive5/strings). -->
+    <string id="SettingsHint">Hold UP: Settings</string>
 </strings>

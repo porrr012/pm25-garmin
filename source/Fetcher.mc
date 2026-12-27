@@ -4,6 +4,7 @@ import Toybox.Application;
 import Toybox.Application.Storage;
 import Toybox.Time;
 import Toybox.Weather;
+import Toybox.System;
 
 // The main location's [lat, lng]: a chosen district's centre or the last GPS
 // fix, saved in storage; until one is chosen, the defaults in the app settings.
@@ -12,10 +13,22 @@ import Toybox.Weather;
 module Where {
     function coords() as Array {
         var main = Storage.getValue("main");
-        if (main instanceof Dictionary && main["lat"] != null && main["lng"] != null) {
-            return [main["lat"], main["lng"]];
+        if (main instanceof Dictionary) {
+            if (main["lat"] != null && main["lng"] != null) {
+                return [main["lat"], main["lng"]];
+            }
+            // A district picked offline: its centre is not known yet.
+            if ("district".equals(main["mode"])) {
+                return [null, null];
+            }
         }
         return [Application.Properties.getValue("lat"), Application.Properties.getValue("lng")];
+    }
+
+    // GISTDA only covers Thailand. A location outside this box (weather or GPS,
+    // for example when abroad) is not taken, so the last place in Thailand stays.
+    function inThailand(lat as Numeric, lng as Numeric) as Boolean {
+        return lat > 5.5 && lat < 20.5 && lng > 97.3 && lng < 105.7;
     }
 }
 
@@ -23,6 +36,8 @@ module Where {
 (:background)
 module Fetcher {
     const URL = "https://pm25.gistda.or.th/rest/getPm25byLocation";
+    const BBOX_URL = "https://pm25.gistda.or.th/rest/getbbox";
+    const OFFLINE = -104;   // Communications.BLE_CONNECTION_UNAVAILABLE
     const BANGKOK_OFFSET = 7 * 3600;
 
     const WEATHER_FRESH = 6 * 3600;   // a weather location older than this is ignored
@@ -33,16 +48,83 @@ module Fetcher {
     // came from the phone's weather rather than the saved main location.
     var _at as Array? = null;
     var _atw as Number? = null;
+    // A district whose centre this fetch looked up first (else null), and
+    // the caller's callback while that lookup runs.
+    var _aid = null;
+    var _cb as Method? = null;
 
+    // True if the watch can reach the internet (through the phone or Wi-Fi).
+    function online() as Boolean {
+        var s = System.getDeviceSettings();
+        return s has :connectionAvailable ? s.connectionAvailable : s.phoneConnected;
+    }
+
+    // With no connection nothing is sent: the callback gets OFFLINE at once,
+    // so the pages do not wait on a request the watch would hold. A district
+    // picked offline first gets its centre from GISTDA (a reply of about
+    // 150 bytes), once; Reading.apply saves it.
     function request(callback as Method) as Void {
+        _aid = null;
+        if (!online()) {
+            callback.invoke(OFFLINE, null);
+            return;
+        }
         _at = requestCoords();
-        var params = {"lat" => _at[0], "lng" => _at[1]};
-        var options = {
+        if (_at[0] == null || _at[1] == null) {
+            var main = Storage.getValue("main") as Dictionary;
+            _aid = main["id"];
+            _cb = callback;
+            Communications.makeWebRequest(BBOX_URL, {"id" => _aid}, options(),
+                new Lang.Method(Fetcher, :onBbox) as Method);
+            return;
+        }
+        send(callback);
+    }
+
+    function options() as Dictionary {
+        return {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
         };
-        Communications.makeWebRequest(URL, params, options, callback);
     }
+
+    function send(callback as Method) as Void {
+        Communications.makeWebRequest(URL, {"lat" => _at[0], "lng" => _at[1]}, options(), callback);
+    }
+
+    function onBbox(code as Number, body) as Void {
+        var cb = _cb as Method;
+        _cb = null;
+        var c = code == 200 ? centre(body) : null;
+        if (c == null) {
+            _aid = null;
+            cb.invoke(code == 200 ? -1 : code, null);
+            return;
+        }
+        _at = c;
+        send(cb);
+    }
+
+    function centre(body) as Array? {
+        if (!(body instanceof Dictionary) || !(body["data"] instanceof Array) || body["data"].size() == 0) {
+            return null;
+        }
+        var b = body["data"][0];
+        if (!(b instanceof Dictionary)) {
+            return null;
+        }
+        var a1 = num(b["minlat"]);
+        var a2 = num(b["maxlat"]);
+        var b1 = num(b["minlng"]);
+        var b2 = num(b["maxlng"]);
+        if (a1 == null || a2 == null || b1 == null || b2 == null) {
+            return null;
+        }
+        var x = (a1 + a2) / 2;
+        var y = (b1 + b2) / 2;
+        return x < y ? [x, y] : [y, x];
+    }
+
 
     // The saved main location, except in "Current location" mode when the
     // phone's weather location is newer, under 6 hours old and in another city
@@ -72,6 +154,9 @@ module Fetcher {
         var d = w.observationLocationPosition.toDegrees();
         var lat = d[0].toFloat();
         var lng = d[1].toFloat();
+        if (!Where.inThailand(lat, lng)) {
+            return c;
+        }
         if (c[0] != null && c[1] != null
                 && (c[0] - lat).abs() < NEW_CITY && (c[1] - lng).abs() < NEW_CITY) {
             return c;
@@ -84,7 +169,8 @@ module Fetcher {
     // Keys: v (live PM2.5), avg (24 h average), t (reading time, epoch seconds),
     // hm ("HH:MM", Thai local time), s (up to 24 values, oldest first),
     // at ([lat, lng] the request was made for), atw (the weather's time when
-    // that place came from the phone's weather, else null).
+    // that place came from the phone's weather, else null), aid (the district
+    // whose centre was looked up for this fetch, else null).
     function parse(code as Number, body) as Dictionary? {
         if (code != 200 || !(body instanceof Dictionary)) {
             return null;
@@ -127,13 +213,11 @@ module Fetcher {
             "v" => v,
             "avg" => num(d["pm25Avg24hrs"]),
             "t" => t,
-            // When this fetch succeeded: pages use it to avoid fetching again
-            // on every page change, as "t" can be over an hour old.
-            "ft" => Time.now().value(),
             "hm" => hm,
             "s" => series,
             "at" => _at,
-            "atw" => _atw
+            "atw" => _atw,
+            "aid" => _aid
         };
         var loc = d["loc"];
         if (loc instanceof Dictionary) {

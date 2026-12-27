@@ -14,27 +14,50 @@ module Refresh {
     // When the last fetch was started (successful or not), so a failing
     // connection is not retried on every page change.
     var lastTry as Number = 0;
+    // A request the watch holds (for example when the phone drops mid-way)
+    // stops showing as "Loading..." after SLOW_SECS; its reply still counts.
+    const SLOW_SECS = 20;
+    var _slow as Timer.Timer? = null;
+    // Set while the one automatic retry after a failure runs.
+    var retried as Boolean = false;
 
     // START button: always fetch, and show that it is working.
     function now() as Void {
-        if (busy) {
+        if (busy && Time.now().value() - lastTry < SLOW_SECS) {
             return;
         }
         busy = true;
         pending = false;
         lastTry = Time.now().value();
         Fetcher.request(new Lang.Method(Refresh, :onReply));
+        if (busy) {
+            if (_slow == null) {
+                _slow = new Timer.Timer();
+            } else {
+                _slow.stop();
+            }
+            _slow.start(new Lang.Method(Refresh, :onSlow), SLOW_SECS * 1000 + 500, false);
+        }
         WatchUi.requestUpdate();
     }
 
-    // Opening a page more than 30 minutes after the last successful fetch, or
-    // after a setting changed: fetch now. Judged by the fetch time, not the
-    // reading's own hour, which GISTDA publishes several minutes late.
+    // True while the pages should say "Loading..." or "Refreshing...".
+    function waiting() as Boolean {
+        return (busy && Time.now().value() - lastTry < SLOW_SECS) || (pending && !busy);
+    }
+
+    function onSlow() as Void {
+        WatchUi.requestUpdate();
+    }
+
+    // Opening a page when the reading is older than the hour GISTDA should
+    // have published by now (see Schedule), or after a setting changed: fetch
+    // now. If GISTDA is late, RETRY_SECS stops a fetch on every page change.
     // A reading for an earlier main location is due at once (the app may have
     // closed before the new place's fetch finished).
     function ifNeeded() as Void {
         var r = Reading.load();
-        var due = r == null || Reading.sinceFetch(r) > Reading.REFRESH_SECS || !Reading.isForMain(r);
+        var due = r == null || r["t"] < Schedule.expectedHour() || !Reading.isForMain(r);
         if (pending || (due && Time.now().value() - lastTry > Reading.RETRY_SECS)) {
             now();
         }
@@ -42,8 +65,18 @@ module Refresh {
 
     function onReply(code as Number, body) as Void {
         busy = false;
-        Reading.apply(Fetcher.parse(code, body));
-        if (pending) {
+        var result = Fetcher.parse(code, body);
+        // A good reply also moves the next background fetch, so a reading
+        // already got this hour is not fetched again at the retry minute.
+        if (result != null) {
+            Schedule.book(result["t"]);
+        }
+        Reading.apply(result);
+        // A failure with a connection now there (such as a request the watch
+        // held until the phone came back) is retried once, straight away.
+        var retry = result == null && !retried && Fetcher.online();
+        retried = retry;
+        if (pending || retry) {
             now();
         }
         WatchUi.requestUpdate();
@@ -98,7 +131,7 @@ module Pages {
     // "Refreshing..." while a fetch runs, otherwise the time of the last reading.
     function drawFooter(dc as Dc, hm) as Void {
         var text = "";
-        if (Refresh.busy) {
+        if (Refresh.waiting()) {
             text = "Refreshing...";
         } else if (hm != null) {
             text = "Last updated " + hm;

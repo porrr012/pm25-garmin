@@ -1,0 +1,5 @@
+<strings>
+    <!-- Settings open by holding the lower button, which Garmin calls BACK.
+         "Hold BACK for settings" is too wide for the round screen. -->
+    <string id="SettingsHint">Hold BACK: Settings</string>
+</strings>

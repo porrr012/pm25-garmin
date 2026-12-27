@@ -7,7 +7,6 @@ import Toybox.Time;
 (:glance)
 module Reading {
     const STALE_SECS = 7200;      // older than 2 h: dim the number and the chart
-    const REFRESH_SECS = 1800;    // last fetch over 30 min ago when a page opens: fetch now
     const RETRY_SECS = 300;       // after a failed fetch, wait 5 min before a page tries again
 
     function load() as Dictionary? {
@@ -16,13 +15,6 @@ module Reading {
 
     function age(r as Dictionary) as Number {
         return Time.now().value() - r["t"];
-    }
-
-    // Seconds since the last successful fetch. A reading saved before "ft"
-    // existed falls back to the reading's own age.
-    function sinceFetch(r as Dictionary) as Number {
-        var ft = r["ft"];
-        return ft != null ? Time.now().value() - ft : age(r);
     }
 
     function isStale(r as Dictionary) as Boolean {
@@ -55,6 +47,18 @@ module Reading {
         var atw = result["atw"];
         result.remove("atw");
         var main = Storage.getValue("main");
+        // A district picked offline: its centre was looked up for this fetch.
+        var aid = result["aid"];
+        result.remove("aid");
+        if (aid != null) {
+            var at = result["at"];
+            rememberCentre(aid, at);
+            if (main instanceof Dictionary && "district".equals(main["mode"]) && main["id"] == aid && main["lat"] == null) {
+                main["lat"] = at[0];
+                main["lng"] = at[1];
+                Storage.setValue("main", main);
+            }
+        }
         if (atw != null && main instanceof Dictionary && "gps".equals(main["mode"])) {
             Storage.setValue("main", {"mode" => "gps", "lat" => result["at"][0], "lng" => result["at"][1], "when" => atw});
         }
@@ -109,6 +113,39 @@ module Reading {
         }
         var p = Application.Properties.getValue("place");
         return p != null ? p : "";
+    }
+
+    // Centres of districts used before, newest last: [[id, lat, lng], ...],
+    // up to 10. Picking one of them again needs no lookup.
+    function knownCentre(id) as Array? {
+        var a = Storage.getValue("centres");
+        if (a instanceof Array) {
+            for (var i = 0; i < a.size(); i++) {
+                var e = a[i] as Array;
+                if (e[0] == id) {
+                    return [e[1], e[2]];
+                }
+            }
+        }
+        return null;
+    }
+
+    function rememberCentre(id, c as Array) as Void {
+        var a = Storage.getValue("centres");
+        var out = [];
+        if (a instanceof Array) {
+            for (var i = 0; i < a.size(); i++) {
+                var e = a[i] as Array;
+                if (e[0] != id) {
+                    out.add(e);
+                }
+            }
+        }
+        out.add([id, c[0], c[1]]);
+        if (out.size() > 10) {
+            out = out.slice(out.size() - 10, null);
+        }
+        Storage.setValue("centres", out);
     }
 
     // Favourite district ids, in the user's order (up to 5).

@@ -50,9 +50,13 @@ which git ignores.
   - Number fonts are Roboto on both watches: the Forerunner's own, and bundled
     digits on the vivoactive (`source/NumFonts.mc`, `resources-vivoactive5/fonts`,
     made by `tools/make_number_fonts.py`; monkey.jungle picks one per watch).
+  - Bottom line: "Hold UP: Settings" (Forerunner) or "Hold BACK: Settings"
+    (vivoactive, whose lower button Garmin calls BACK) until settings are first
+    opened ("seenSettings" in storage), then "Last updated HH:MM".
   - Chart: faint grey lines every 3 hours and the time every 6 hours (Thai
     clock hours); a time label that the round edge would cut off is left out.
-- Favourites: up to 5 districts. 1 favourite gets the full layout; 2 to 5 are rows of
+- Favourites: up to 5 districts. 1 favourite gets the full layout (number in the
+  main page's medium number font for every reading, as it has its row to itself); 2 to 5 are rows of
   name and number. Long names scroll. Favourites outside the main location's
   province show "Not in this area".
 - Ranking: titled with the province name; the 2 highest and 2 lowest districts,
@@ -65,6 +69,8 @@ which git ignores.
     newer than the saved place, under 6 hours old and over about 11 km away (a
     new city; it is only city-accurate, so a precise fix nearby is kept). The
     reply carries it ("atw") and `Reading.apply` saves it as the main location.
+    A weather or GPS location outside Thailand (`Where.inThailand`, a rough box)
+    is never taken, so abroad the app keeps the last place in Thailand.
     A district uses the centre of GISTDA's `getbbox` box, which has its lat and lng
     labels swapped (told apart by value).
   - Favourites: tick list, refuses a 6th with an "Up to 5" message.
@@ -74,11 +80,19 @@ which git ignores.
   place: the main page shows the new name and "Loading...", then "No data yet /
   Press START to try again" if that fetch fails; the glance shows "No data" and
   "--" with an empty gauge. The old reading stays in storage, untouched.
+- Fetch timing (`source/Schedule.mc`): the background fetches once an hour at 15
+  past; if that fails or GISTDA has not published the new hour, once more at 45
+  past. Each run books the next as a single clock-time event; starting the app or
+  glance rebooks if nothing valid is booked. Opening a page fetches only if the
+  reading is older than the hour GISTDA should have by now (5 min pause after a
+  failure). START always fetches.
 - One GISTDA `getPm25byLocation` reply feeds every page: the main reading plus
   `pm25_amphoe`, every district in the province.
 
 ## Layout
-- `source/PM25App.mc`: app class, background delegate, refresh every 30 minutes
+- `source/PM25App.mc`: app class, background delegate
+- `source/Schedule.mc`: when to fetch: hourly at :15, retry at :45 only if needed;
+  each background run books the next one
 - `source/Fetcher.mc`: the request and parsing, shared by background and pages
 - `source/Reading.mc`: cached reading and storage keys (reading, favValues, rank,
   districts, districtsPv, favs, main), place name, freshness text
@@ -101,7 +115,7 @@ which git ignores.
 3. Open: glance in the middle row of the glance list on a real watch (the top row may
    clip on round screens, which is acceptable).
 4. Open: on a real watch in "Current location" mode, the weather location moves
-   the main location to a new city within about 30 minutes of arriving.
+   the main location to a new city within about an hour of arriving.
 
 ## Style
 UK English. Avoid em-dashes in text and comments. In Monkey C, compare strings with

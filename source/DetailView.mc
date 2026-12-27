@@ -1,4 +1,5 @@
 import Toybox.Application;
+import Toybox.Application.Storage;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -9,14 +10,21 @@ import Toybox.WatchUi;
 class DetailView extends ScrollView {
     // Number fonts: medium, mild (see NumFonts.mc).
     private var _nums as Array;
+    // How to open settings ("Hold UP: Settings"), shown on the bottom line
+    // until settings are first opened; null after that.
+    private var _hint as String?;
 
     function initialize() {
         ScrollView.initialize();
         _nums = NumFonts.load();
+        _hint = Storage.getValue("seenSettings") == true ? null : WatchUi.loadResource(Rez.Strings.SettingsHint) as String;
     }
 
     // Open after a long gap: fetch now rather than wait for the background.
     function onShow() as Void {
+        if (_hint != null && Storage.getValue("seenSettings") == true) {
+            _hint = null;
+        }
         Refresh.ifNeeded();
     }
 
@@ -51,7 +59,7 @@ class DetailView extends ScrollView {
 
         if (r == null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            var waiting = Refresh.busy || Refresh.pending;
+            var waiting = Refresh.waiting();
             dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, waiting ? "Loading..." : "No data yet", mid);
             if (!waiting) {
                 dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
@@ -103,7 +111,7 @@ class DetailView extends ScrollView {
         drawSparkline(dc, r, w, h, colour);
 
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.87, Graphics.FONT_XTINY, Refresh.busy ? "Refreshing..." : Reading.status(r), mid);
+        dc.drawText(cx, h * 0.87, Graphics.FONT_XTINY, Refresh.waiting() ? "Refreshing..." : (_hint != null ? _hint : Reading.status(r)), mid);
         Pages.drawDots(dc, 1);
         updateTimer();
     }

@@ -17,6 +17,7 @@ class BgDelegate extends System.ServiceDelegate {
 
     function onReply(code as Number, body) as Void {
         var r = Fetcher.parse(code, body);
+        Schedule.book(r != null ? r["t"] : null);
         Background.exit(r != null ? r : {"fail" => code});
     }
 }
@@ -53,11 +54,16 @@ class PM25App extends Application.AppBase {
         WatchUi.requestUpdate();
     }
 
-    // Every 30 minutes (the system allows 5 minutes at the very least).
+    // Each background run books the next (see Schedule). Here, when the app
+    // or glance starts: book one if nothing is booked, if the booking has
+    // already passed (a run that did not book the next), or if the old
+    // 30-minute repeating timer is still set from an earlier version.
     (:glance)
     function registerRefresh() as Void {
-        if (Background.getTemporalEventRegisteredTime() == null) {
-            Background.registerForTemporalEvent(new Time.Duration(30 * 60));
+        var b = Background.getTemporalEventRegisteredTime();
+        if (!(b instanceof Time.Moment) || b.value() < Time.now().value()) {
+            var r = Reading.load();
+            Schedule.book(r != null ? r["t"] : null);
         }
     }
 }

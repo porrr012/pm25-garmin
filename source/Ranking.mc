@@ -23,7 +23,7 @@ class RankingView extends ScrollView {
         _scrolling = false;
 
         if (!(rows instanceof Array) || rows.size() < 4) {
-            drawMessage(dc, Refresh.busy ? "Loading..." : "No data yet");
+            drawMessage(dc, Refresh.waiting() ? "Loading..." : "No data yet");
         } else {
             var r = Reading.load();
             drawRows(dc, rows, [h * 0.33, h * 0.44, h * 0.62, h * 0.73], r != null && Reading.isStale(r));
