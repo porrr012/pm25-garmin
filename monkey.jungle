@@ -1,5 +1,8 @@
 project.manifest = manifest.xml
 
+# Only source/, so test copies under bin/ are never compiled in.
+base.sourcePath = source
+
 # Number fonts on the main page (source/NumFonts.mc): the Forerunner uses its
 # own Roboto, the vivoactive the bundled Roboto digits.
 fr170m.excludeAnnotations = bundledNumbers

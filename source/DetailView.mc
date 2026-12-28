@@ -79,14 +79,14 @@ class DetailView extends ScrollView {
         var number = r["v"].format("%.0f");
         var label = Bands.LABELS[band];
         var unit = "µg/m³";
-        var avg = "24 h avg " + avgText(r);
+        var avg = avgText(r);
         // One number size for every band, so it never jumps: medium for one and
         // two digits, mild for three (100 and up, always "Unhealthy"), which also
         // takes the word down a size so the pair clears the arc's right end.
         var big = number.length() >= 3;
         var lf = big ? Graphics.FONT_TINY : Graphics.FONT_SMALL;
         var lw = dc.getTextWidthInPixels(label, lf);
-        var aw = dc.getTextWidthInPixels(avg, Graphics.FONT_XTINY);
+        var aw = dc.getTextWidthInPixels(Pages.AVG_SHORT + avg, Graphics.FONT_XTINY);
         var textW = lw > aw ? lw : aw;
         var gap = 10;
         var nf = big ? _nums[1] : _nums[0];
@@ -104,8 +104,7 @@ class DetailView extends ScrollView {
         // The unit is only a reminder: smallest system font, dimmed.
         dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(tx, h * 0.32, Graphics.FONT_XTINY, unit, lv);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(tx, h * 0.385, Graphics.FONT_XTINY, avg, lv);
+        Pages.drawAvg(dc, tx, h * 0.385, Pages.AVG_SHORT, avg, false);
 
         drawArc(dc, r["v"], w, h, colour);
         drawSparkline(dc, r, w, h, colour);

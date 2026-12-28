@@ -128,6 +128,26 @@ module Pages {
         }
     }
 
+    // The 24 h average line: a grey label and a white number, so the number
+    // stands out but stays quieter than the hourly reading. Left-aligned at x,
+    // or centred on x. Returns its width. The main page uses the short label
+    // (the line sits beside the number); the single favourite, which has the
+    // width, spells it out.
+    const AVG_SHORT = "24h avg ";
+    const AVG_LONG = "24h average ";
+    function drawAvg(dc as Dc, x as Numeric, y as Numeric, label as String, num as String, centred as Boolean) as Number {
+        var f = Graphics.FONT_XTINY;
+        var lw = dc.getTextWidthInPixels(label, f);
+        var w = lw + dc.getTextWidthInPixels(num, f);
+        var left = centred ? x - w / 2 : x;
+        var j = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(left, y, f, label, j);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(left + lw, y, f, num, j);
+        return w;
+    }
+
     // "Refreshing..." while a fetch runs, otherwise the time of the last reading.
     function drawFooter(dc as Dc, hm) as Void {
         var text = "";

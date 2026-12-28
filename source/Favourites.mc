@@ -58,9 +58,8 @@ class FavouritesView extends ScrollView {
             dc.drawText(cx, h * 0.63, Graphics.FONT_SMALL, Bands.LABELS[band], mid);
             dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h * 0.71, Graphics.FONT_XTINY, "µg/m³", mid);
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
             var avg = rows[0][3];
-            dc.drawText(cx, h * 0.78, Graphics.FONT_XTINY, "24 h avg " + (avg != null ? avg.format("%.0f") : "-"), mid);
+            Pages.drawAvg(dc, cx, h * 0.78, Pages.AVG_LONG, avg != null ? avg.format("%.0f") : "-", true);
         } else {
             var gaps = [0, 0, 0.16, 0.14, 0.115, 0.095];
             var gap = h * gaps[n];
