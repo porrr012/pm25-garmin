@@ -3,11 +3,10 @@ import Toybox.Lang;
 import Toybox.Time;
 import Toybox.WatchUi;
 
-// Page 2: the user's favourite districts. One favourite gets a full layout;
-// two to five are rows of name and number.
+// Page 2: the user's favourite districts, in any province, wherever the main
+// location is. One favourite gets a full layout; two to five are rows of
+// name and number.
 class FavouritesView extends ScrollView {
-    // Under "Not in this area": why the favourites are not shown.
-    const AWAY = "Favourites are in another province";
     // The main page's number fonts: medium, mild (see NumFonts.mc); only
     // medium is used here.
     private var _nums as Array;
@@ -24,7 +23,7 @@ class FavouritesView extends ScrollView {
             return;
         }
         Refresh.ifNeeded();
-        Districts.ifNeeded();
+        Districts.ifNeeded(true);
     }
 
     function onUpdate(dc as Dc) as Void {
@@ -34,21 +33,21 @@ class FavouritesView extends ScrollView {
         var mid = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
         drawTitle(dc, "Favourites");
-        var dv = Districts.current();
-        var rows = (dv != null ? Districts.favRows(dv) : []) as Array;
-        var stale = dv != null && Time.now().value() - dv["t"] > Reading.STALE_SECS;
-        var waiting = Refresh.waiting() || Districts.waiting();
+        var rows = Districts.favRows();
         var n = rows.size();
+        // The oldest row sets the dimming and the footer time.
+        var oldest = null;
+        for (var i = 0; i < n; i++) {
+            if (oldest == null || rows[i][4] < oldest[4]) {
+                oldest = rows[i];
+            }
+        }
+        var stale = oldest != null && Time.now().value() - oldest[4] > Reading.STALE_SECS;
+        var waiting = Refresh.waiting() || Districts.waiting();
         _scrolling = false;
 
         if (n == 0) {
-            // The province's list is in and none of them is on it: they are
-            // in another province.
-            if (dv != null) {
-                drawMessage(dc, "Not in this area", AWAY);
-            } else {
-                drawMessage(dc, waiting ? "Loading..." : "No data yet", waiting ? null : TRY_AGAIN);
-            }
+            drawMessage(dc, waiting ? "Loading..." : "No data yet", waiting ? null : TRY_AGAIN);
         } else if (n == 1) {
             var v = rows[0][2] as Float;
             var band = Bands.indexOf(v);
@@ -81,7 +80,7 @@ class FavouritesView extends ScrollView {
             drawRows(dc, pairs, ys, stale);
         }
 
-        Pages.drawFooter(dc, dv != null ? dv["hm"] : null);
+        Pages.drawFooter(dc, oldest != null ? oldest[5] : null);
         Pages.drawDots(dc, 2);
         updateTimer();
     }

@@ -4,13 +4,23 @@ import Toybox.Lang;
 import Toybox.Time;
 import Toybox.WatchUi;
 
-// Every district in the main location's province, from GISTDA's
-// /admin/current/amphoes. It feeds the Favourites and Ranking pages and the
-// district pickers in Settings. Fetched only by the pages, never by the
-// background service, which keeps the background to one small request.
-// Saved under "dv":
-//   {"pv" => province id, "p" => province name, "t" => reading time (epoch),
-//    "hm" => "HH:MM", "a" => [[id, name, value, 24 h avg], ...]}
+// District lists from GISTDA's /admin/current/amphoes (one province per
+// request), fetched only by the pages, never by the background service,
+// which keeps the background to one small request.
+// Saved:
+//   "dv": every district in the main location's province, for Ranking, the
+//     main location picker and the favourites there:
+//     {"pv" => province id, "p" => province name, "t" => reading time (epoch),
+//      "hm" => "HH:MM", "a" => [[id, name, value, 24 h avg], ...]}
+//   "fo": the favourites' latest rows from any province's list, so favourites
+//     work wherever the main location is: [[id, name, value, avg, t, hm], ...]
+//   "pvs": every province, [[id, name], ...] by name, for the favourites
+//     picker; fetched once (/admin/provinces).
+//   "dn" + province id: that province's district names, [[id, name], ...] by
+//     name, for the favourites picker, so it opens at once and offline; kept
+//     for the 5 provinces opened most recently ("dnl", newest first), as
+//     favourites span at most 5 provinces.
+// A district id's first two digits are its province id.
 module Districts {
 
     var busy as Boolean = false;
@@ -19,6 +29,19 @@ module Districts {
     var want as Boolean = false;
     // START: fetch after the main reading even if the saved list is current.
     var force as Boolean = false;
+    // The Favourites page is open (or START): fetch favourites in other
+    // provinces after the main province's list.
+    var wantFavs as Boolean = false;
+    // The request in flight: :dv, :fav, :pick or :pvs, and its province.
+    var job = null;
+    var jobPv = null;
+    // A picker list asked for while another request was running.
+    var pickWant = null;
+    // The last picker list (parsed like "dv"), and when each province's list
+    // was last asked for (so a district missing from GISTDA's list, or a
+    // failed request, does not repeat within RETRY_SECS).
+    var pick as Dictionary? = null;
+    var tried as Dictionary = {};
 
     function load() as Dictionary? {
         var dv = Storage.getValue("dv");
@@ -50,13 +73,40 @@ module Districts {
     // straight after the main page: DOWN to one, UP round to the other).
     // Waits for a main fetch in progress, which may change the province;
     // after a failure, waits Reading.RETRY_SECS before trying again.
-    function ifNeeded() as Void {
+    function ifNeeded(favs as Boolean) as Void {
+        if (favs) {
+            wantFavs = true;
+        }
         if (Refresh.busy || Refresh.pending) {
             want = true;
             return;
         }
         if (!busy && due() && Time.now().value() - lastTry > Reading.RETRY_SECS) {
             fetch();
+        } else {
+            next();
+        }
+    }
+
+    // The next request after one ends: a picker list waiting, then
+    // favourites in other provinces.
+    function next() as Void {
+        if (busy) {
+            return;
+        }
+        if (pickWant != null) {
+            var pv = pickWant;
+            pickWant = null;
+            fetchPick(pv);
+            return;
+        }
+        if (wantFavs) {
+            var pv = otherDue();
+            if (pv != null) {
+                ask(pv, :fav);
+            } else {
+                wantFavs = false;
+            }
         }
     }
 
@@ -67,9 +117,12 @@ module Districts {
         force = false;
         want = false;
         if (good && f) {
+            wantFavs = true;
             fetch();
         } else if (w) {
-            ifNeeded();
+            ifNeeded(false);
+        } else {
+            next();
         }
     }
 
@@ -82,28 +135,108 @@ module Districts {
             return;
         }
         lastTry = Time.now().value();
-        if (!Fetcher.online()) {
+        ask(r["pvId"], :dv);
+    }
+
+    // A province's list for the favourites picker: the saved one if it is
+    // that province, else fetched (Settings.loaded opens the picker).
+    function fetchPick(pv as Number) as Void {
+        if (busy) {
+            pickWant = pv;
+        } else if (!ask(pv, :pick)) {
+            Settings.loaded(false);
+        }
+    }
+
+    function fetchProvinces() as Void {
+        if (busy || !Fetcher.online()) {
+            Settings.loaded(false);
             return;
         }
         busy = true;
-        Communications.makeWebRequest(Api.BASE + "/admin/current/amphoes", {"pv_idn" => r["pvId"].toString(), "pollutant" => "pm25"},
+        job = :pvs;
+        lastTry = Time.now().value();
+        Communications.makeWebRequest(Api.BASE + "/admin/provinces", {"country_code" => "THA"},
             Fetcher.options(), new Lang.Method(Districts, :onReply) as Method);
+    }
+
+    // Requests a province's list; false if it could not be sent.
+    function ask(pv as Number, j) as Boolean {
+        tried[pv] = Time.now().value();
+        if (busy || !Fetcher.online()) {
+            return false;
+        }
+        busy = true;
+        job = j;
+        jobPv = pv;
+        if (j != :dv) {
+            lastTry = Time.now().value();
+        }
+        Communications.makeWebRequest(Api.BASE + "/admin/current/amphoes", {"pv_idn" => pv.toString(), "pollutant" => "pm25"},
+            Fetcher.options(), new Lang.Method(Districts, :onReply) as Method);
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    // A failed reply leaves everything saved as it was.
+    function onReply(code as Number, body as Dictionary or String or Null) as Void {
+        busy = false;
+        var j = job;
+        job = null;
+        if (j == :pvs) {
+            var list = parseProvinces(code, body);
+            if (list != null) {
+                Storage.setValue("pvs", list);
+            }
+            Settings.loaded(list != null);
+        } else {
+            var dv = parse(code, body);
+            if (dv != null && dv["pv"] != jobPv) {
+                dv = null;
+            }
+            if (dv != null) {
+                if (j == :dv) {
+                    Storage.setValue("dv", dv);
+                }
+                keep(dv);
+            }
+            if (j == :pick) {
+                pick = dv;
+                if (dv != null) {
+                    saveNames(dv);
+                }
+                Settings.loaded(dv != null);
+            }
+        }
+        next();
         WatchUi.requestUpdate();
     }
 
-    // A failed reply leaves the saved list as it was.
-    function onReply(code as Number, body as Dictionary or String or Null) as Void {
-        busy = false;
-        var dv = parse(code, body);
-        if (dv != null) {
-            Storage.setValue("dv", dv);
+    function parseProvinces(code as Number, body) as Array? {
+        if (code != 200 || !(body instanceof Dictionary) || !(body["data"] instanceof Dictionary)) {
+            return null;
         }
-        WatchUi.requestUpdate();
+        var a = (body["data"] as Dictionary)["provinces"];
+        if (!(a instanceof Array)) {
+            return null;
+        }
+        var out = [];
+        for (var i = 0; i < a.size(); i++) {
+            var x = a[i];
+            if (x instanceof Dictionary && x["provinceNameEn"] instanceof String) {
+                var id = Fetcher.toId(x["provinceId"]);
+                if (id != null) {
+                    out.add([id, x["provinceNameEn"]]);
+                }
+            }
+        }
+        return out.size() > 0 ? Settings.sortByName(out) : null;
     }
 
     // True while the pages should say "Loading..." or "Refreshing...".
     function waiting() as Boolean {
-        return (busy && Time.now().value() - lastTry < Refresh.SLOW_SECS) || ((want || force) && Refresh.busy);
+        return (busy && job != :pvs && job != :pick && Time.now().value() - lastTry < Refresh.SLOW_SECS)
+            || ((want || force) && Refresh.busy);
     }
 
     function parse(code as Number, body) as Dictionary? {
@@ -141,20 +274,141 @@ module Districts {
                 "hm" => (stamp as String).substring(11, 16), "a" => out};
     }
 
-    // The favourites found in the list, in the user's order: [id, name, value, avg].
-    function favRows(dv as Dictionary) as Array {
-        var out = [];
+    const NAME_LISTS = 5;
+
+    // The saved district names of a province, or null.
+    function names(pv as Number) as Array? {
+        var n = Storage.getValue("dn" + pv);
+        return n instanceof Array ? n : null;
+    }
+
+    function saveNames(dv as Dictionary) as Void {
+        var pv = dv["pv"] as Number;
         var a = dv["a"] as Array;
+        var list = [];
+        for (var i = 0; i < a.size(); i++) {
+            list.add([a[i][0], a[i][1]]);
+        }
+        Storage.setValue("dn" + pv, Settings.sortByName(list));
+        used(pv);
+    }
+
+    // Marks a province's names as just opened; drops the oldest past five.
+    function used(pv as Number) as Void {
+        var l = Storage.getValue("dnl");
+        var order = l instanceof Array ? l : [];
+        order.remove(pv);
+        order = [pv].addAll(order);
+        while (order.size() > NAME_LISTS) {
+            Storage.deleteValue("dn" + order[order.size() - 1]);
+            order = order.slice(0, order.size() - 1);
+        }
+        Storage.setValue("dnl", order);
+    }
+
+    function loadFo() as Array {
+        var fo = Storage.getValue("fo");
+        return fo instanceof Array ? fo : [];
+    }
+
+    // Saves the favourites' rows from a province's list.
+    function keep(dv as Dictionary) as Void {
+        if (dv["t"] == null) {
+            return;   // names only: no values to keep
+        }
         var ids = Reading.favIds();
-        for (var k = 0; k < ids.size(); k++) {
-            for (var i = 0; i < a.size(); i++) {
-                if (a[i][0] == ids[k]) {
-                    out.add(a[i]);
-                    break;
+        var fo = loadFo();
+        var a = dv["a"] as Array;
+        var changed = false;
+        for (var i = 0; i < a.size(); i++) {
+            var id = a[i][0];
+            if (ids.indexOf(id) < 0) {
+                continue;
+            }
+            for (var k = fo.size() - 1; k >= 0; k--) {
+                if (fo[k][0] == id) {
+                    fo.remove(fo[k]);
                 }
+            }
+            fo.add([id, a[i][1], a[i][2], a[i][3], dv["t"], dv["hm"]]);
+            changed = true;
+        }
+        if (changed) {
+            Storage.setValue("fo", fo);
+        }
+    }
+
+    // Drops rows of districts that are no longer favourites.
+    function prune() as Void {
+        var ids = Reading.favIds();
+        var fo = loadFo();
+        var out = [];
+        for (var k = 0; k < fo.size(); k++) {
+            if (ids.indexOf(fo[k][0]) >= 0) {
+                out.add(fo[k]);
+            }
+        }
+        Storage.setValue("fo", out);
+    }
+
+    // The favourites with a reading, in the user's order:
+    // [id, name, value, avg, t, hm], the newer of the saved row and the
+    // main province's list.
+    function favRows() as Array {
+        var out = [];
+        var ids = Reading.favIds();
+        var fo = loadFo();
+        var dv = load();
+        for (var k = 0; k < ids.size(); k++) {
+            var best = null;
+            for (var i = 0; i < fo.size(); i++) {
+                if (fo[i][0] == ids[k]) {
+                    best = fo[i];
+                }
+            }
+            if (dv != null) {
+                var a = dv["a"] as Array;
+                for (var i = 0; i < a.size(); i++) {
+                    if (a[i][0] == ids[k] && (best == null || dv["t"] > best[4])) {
+                        best = [a[i][0], a[i][1], a[i][2], a[i][3], dv["t"], dv["hm"]];
+                    }
+                }
+            }
+            if (best != null) {
+                out.add(best);
             }
         }
         return out;
+    }
+
+    // A province outside the main one whose favourites have no row, or one
+    // older than the hour GISTDA should have, or null. Waits for the main
+    // reading (it gives the main province) and RETRY_SECS per province.
+    function otherDue() {
+        var r = Reading.load();
+        if (r == null || r["pvId"] == null || !Reading.isForMain(r)) {
+            return null;
+        }
+        var ids = Reading.favIds();
+        var fo = loadFo();
+        var hour = Schedule.expectedHour();
+        var now = Time.now().value();
+        for (var k = 0; k < ids.size(); k++) {
+            var pv = ids[k] / 100;
+            if (pv == r["pvId"] || (tried[pv] != null && now - tried[pv] < Reading.RETRY_SECS)) {
+                continue;
+            }
+            var row = null;
+            for (var i = 0; i < fo.size(); i++) {
+                if (fo[i][0] == ids[k]) {
+                    row = fo[i];
+                }
+            }
+            if (row == null || row[4] < hour) {
+                return pv;
+            }
+        }
+        return null;
     }
 
     // The two highest and two lowest districts, highest first: [name, value] x 4,
@@ -184,8 +438,8 @@ module Districts {
         return a.size() >= 4 ? [hi1, hi2, lo2, lo1] : null;
     }
 
-    // [id, name] for the pickers, from the saved list (any province).
-    function names() as Array? {
+    // [id, name] for the main location picker, from the saved list.
+    function mainNames() as Array? {
         var dv = load();
         if (dv == null) {
             return null;

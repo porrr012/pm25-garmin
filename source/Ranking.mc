@@ -12,7 +12,7 @@ class RankingView extends ScrollView {
 
     function onShow() as Void {
         Refresh.ifNeeded();
-        Districts.ifNeeded();
+        Districts.ifNeeded(false);
     }
 
     function onUpdate(dc as Dc) as Void {

@@ -59,8 +59,8 @@ which git ignores.
     clock hours); a time label that the round edge would cut off is left out.
 - Favourites: up to 5 districts. 1 favourite gets the full layout (number in the
   main page's medium number font for every reading, as it has its row to itself); 2 to 5 are rows of
-  name and number. Long names scroll. Favourites outside the main location's
-  province show "Not in this area".
+  name and number. Long names scroll. Favourites can be in any province and
+  stay the same wherever the main location is (another province, or abroad).
 - Ranking: titled with the province name; the 2 highest and 2 lowest districts,
   highest first, with a grey line between the pairs.
 - Settings: hold UP (Forerunner) or hold the bottom button (vivoactive).
@@ -77,7 +77,13 @@ which git ignores.
     A district is fetched by its GISTDA id (`/admin?id=`), so it needs no
     coordinates and can be picked offline. GISTDA ids arrive as text and are kept
     as numbers (`Fetcher.toId`), as the saved favourites are.
-  - Favourites: tick list, refuses a 6th with an "Up to 5" message.
+  - Favourites: two steps. First the provinces (from `/admin/provinces?country_code=THA`,
+    fetched once, saved as "pvs"), the main location's province on top with
+    "You are here", each with "N chosen"; then a tick list of that province's
+    districts (fetched when opened, unless it is the main province or one of the
+    5 provinces opened most recently, whose names are saved as "dn" + id,
+    oldest dropped first; favourites span at most 5 provinces). Five in all;
+    a 6th is refused with an "Up to 5" message. Phone settings are not used yet.
 - Changing the main location fetches at once. Each reading keeps the district id or the
   lat and lng it was fetched for ("at"), and the saved reading is marked "moved" when the
   main location changes. The old place's numbers are never shown for the new
@@ -99,8 +105,14 @@ which git ignores.
     the main page, so both call `Districts.ifNeeded`), if the saved list is older
     than the hour GISTDA should have or is for another province (5 min pause after
     a failure, and never while a request is running). START fetches the main
-    reading, then the list. A list for another province is never shown: the pages
-    say "Loading..." until the new one comes.
+    reading, then the list. Ranking never shows a list for another province: it
+    says "Loading..." until the new one comes.
+  - Favourites in other provinces: after the main province's list, while the
+    Favourites page is open or after START, each other province with a
+    favourite whose saved row is older than the hour GISTDA should have is
+    fetched once, one at a time, and only the favourites' rows are kept ("fo").
+    The page shows each favourite from the newer of "fo" and "dv"; the footer
+    time and dimming follow the oldest row.
 
 ## Layout
 - `source/PM25App.mc`: app class, background delegate
@@ -108,9 +120,10 @@ which git ignores.
   each background run books the next one
 - `source/Fetcher.mc`: the main reading's request and parsing, shared by background
   and pages; `Where`: the main location (district id or lat and lng)
-- `source/Districts.mc`: the district list (pages only), favourites rows, ranking,
-  picker names; removes storage keys from before the official API
-- `source/Reading.mc`: cached reading (storage keys reading, dv, favs, main), place
+- `source/Districts.mc`: district lists (pages only): the main province's,
+  favourites in any province, the province names, ranking, picker lists; removes
+  storage keys from before the official API
+- `source/Reading.mc`: cached reading (storage keys reading, dv, fo, pvs, favs, main), place
   name, freshness text
 - `source/PM25GlanceView.mc`: the glance
 - `source/Pages.mc`: Refresh, page order and dots, PageDelegate, ScrollView base
