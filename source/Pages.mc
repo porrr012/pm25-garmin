@@ -4,8 +4,8 @@ import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-// One fetch refreshes every page: the main location, the favourites and the
-// ranking all come in the same GISTDA reply.
+// The main location's reading. The Favourites and Ranking pages' district
+// list is a second request (see Districts), made after this one when needed.
 module Refresh {
     var busy as Boolean = false;
     // Set when the main location or the favourites change: fetch again as
@@ -78,6 +78,8 @@ module Refresh {
         retried = retry;
         if (pending || retry) {
             now();
+        } else {
+            Districts.afterMain(result != null);
         }
         WatchUi.requestUpdate();
     }
@@ -148,10 +150,11 @@ module Pages {
         return w;
     }
 
-    // "Refreshing..." while a fetch runs, otherwise the time of the last reading.
+    // For the Favourites and Ranking pages: "Refreshing..." while a fetch
+    // runs, otherwise the time of the district list's reading.
     function drawFooter(dc as Dc, hm) as Void {
         var text = "";
-        if (Refresh.waiting()) {
+        if (Refresh.waiting() || Districts.waiting()) {
             text = "Refreshing...";
         } else if (hm != null) {
             text = "Last updated " + hm;
@@ -175,6 +178,11 @@ class PageDelegate extends WatchUi.BehaviorDelegate {
     // KEY_ENTER; a screen tap never does (tested in the simulator on both watches).
     function onKeyPressed(keyEvent as KeyEvent) as Boolean {
         if (keyEvent.getKey() == WatchUi.KEY_ENTER) {
+            // In "Current location" mode, first take the watch's latest
+            // position (such as from a run since the app opened); GPS is not
+            // turned on. Then the main reading, then the district list.
+            MainLocation.updateFromGps();
+            Districts.force = true;
             Refresh.now();
             return true;
         }
@@ -294,11 +302,18 @@ class ScrollView extends WatchUi.View {
         dc.clearClip();
     }
 
-    // Grey message in the middle, for "Loading..." and the like.
-    protected function drawMessage(dc as Dc, text as String) as Void {
+    // A message in the middle, for "Loading..." and the like, with an
+    // optional grey hint under it saying what to do or why.
+    const TRY_AGAIN = "Press START to try again";
+    protected function drawMessage(dc as Dc, text as String, hint as String?) as Void {
+        var mid = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        var cx = dc.getWidth() / 2;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(dc.getWidth() / 2, dc.getHeight() * 0.5, Graphics.FONT_SMALL, text,
-                    Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(cx, dc.getHeight() * 0.5, Graphics.FONT_SMALL, text, mid);
+        if (hint != null) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, dc.getHeight() * 0.6, Graphics.FONT_XTINY, hint, mid);
+        }
     }
 
     protected function drawTitle(dc as Dc, text as String) as Void {

@@ -1,10 +1,13 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Time;
 import Toybox.WatchUi;
 
 // Page 2: the user's favourite districts. One favourite gets a full layout;
 // two to five are rows of name and number.
 class FavouritesView extends ScrollView {
+    // Under "Not in this area": why the favourites are not shown.
+    const AWAY = "Favourites are in another province";
     // The main page's number fonts: medium, mild (see NumFonts.mc); only
     // medium is used here.
     private var _nums as Array;
@@ -21,6 +24,7 @@ class FavouritesView extends ScrollView {
             return;
         }
         Refresh.ifNeeded();
+        Districts.ifNeeded();
     }
 
     function onUpdate(dc as Dc) as Void {
@@ -30,17 +34,21 @@ class FavouritesView extends ScrollView {
         var mid = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
         drawTitle(dc, "Favourites");
-        var rows = currentRows();
-        var fv = Reading.favValues();
-        var r = Reading.load();
-        var stale = r != null && Reading.isStale(r);
+        var dv = Districts.current();
+        var rows = (dv != null ? Districts.favRows(dv) : []) as Array;
+        var stale = dv != null && Time.now().value() - dv["t"] > Reading.STALE_SECS;
+        var waiting = Refresh.waiting() || Districts.waiting();
         var n = rows.size();
         _scrolling = false;
 
         if (n == 0) {
-            // A finished fetch that found none of them: they are in another province.
-            var away = !Refresh.waiting() && fv != null && fv["f"] instanceof Array;
-            drawMessage(dc, away ? "Not in this area" : (Refresh.waiting() ? "Loading..." : "No data yet"));
+            // The province's list is in and none of them is on it: they are
+            // in another province.
+            if (dv != null) {
+                drawMessage(dc, "Not in this area", AWAY);
+            } else {
+                drawMessage(dc, waiting ? "Loading..." : "No data yet", waiting ? null : TRY_AGAIN);
+            }
         } else if (n == 1) {
             var v = rows[0][2] as Float;
             var band = Bands.indexOf(v);
@@ -73,29 +81,8 @@ class FavouritesView extends ScrollView {
             drawRows(dc, pairs, ys, stale);
         }
 
-        Pages.drawFooter(dc, fv != null ? fv["hm"] : null);
+        Pages.drawFooter(dc, dv != null ? dv["hm"] : null);
         Pages.drawDots(dc, 2);
         updateTimer();
-    }
-
-    // The saved values for the current favourites, in the user's order. Right
-    // after the favourites change, only those already fetched are shown.
-    private function currentRows() as Array {
-        var out = [];
-        var fv = Reading.favValues();
-        if (fv == null || !(fv["f"] instanceof Array)) {
-            return out;
-        }
-        var saved = fv["f"] as Array;
-        var ids = Reading.favIds();
-        for (var k = 0; k < ids.size(); k++) {
-            for (var i = 0; i < saved.size(); i++) {
-                if (saved[i][0] == ids[k]) {
-                    out.add(saved[i]);
-                    break;
-                }
-            }
-        }
-        return out;
     }
 }

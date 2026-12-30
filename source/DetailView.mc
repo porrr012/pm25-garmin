@@ -58,13 +58,8 @@ class DetailView extends ScrollView {
         drawName(dc, Reading.placeName(r), Graphics.FONT_XTINY, cx - room / 2, ny, room, true);
 
         if (r == null) {
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             var waiting = Refresh.waiting();
-            dc.drawText(cx, h * 0.5, Graphics.FONT_SMALL, waiting ? "Loading..." : "No data yet", mid);
-            if (!waiting) {
-                dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-                dc.drawText(cx, h * 0.6, Graphics.FONT_XTINY, "Press START to try again", mid);
-            }
+            drawMessage(dc, waiting ? "Loading..." : "No data yet", waiting ? null : TRY_AGAIN);
             updateTimer();
             return;
         }

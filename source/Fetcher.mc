@@ -6,21 +6,27 @@ import Toybox.Time;
 import Toybox.Weather;
 import Toybox.System;
 
-// The main location's [lat, lng]: a chosen district's centre or the last GPS
-// fix, saved in storage; until one is chosen, the defaults in the app settings.
-// Used by the request and by the glance, so it is kept apart and small.
+// The main location: a chosen district (fetched by its GISTDA id) or a
+// [lat, lng] (the last GPS fix, saved in storage; until one is chosen, the
+// defaults in the app settings). Used by the request and by the glance, so it
+// is kept apart and small.
 (:background :glance)
 module Where {
+    // The chosen district's id, or null when the main location is a point.
+    function districtId() {
+        var main = Storage.getValue("main");
+        if (main instanceof Dictionary && "district".equals(main["mode"])) {
+            return main["id"];
+        }
+        return null;
+    }
+
+    // The point's [lat, lng]. A district saved by an earlier version may also
+    // have its centre here; Reading.isForMain uses it for readings from then.
     function coords() as Array {
         var main = Storage.getValue("main");
-        if (main instanceof Dictionary) {
-            if (main["lat"] != null && main["lng"] != null) {
-                return [main["lat"], main["lng"]];
-            }
-            // A district picked offline: its centre is not known yet.
-            if ("district".equals(main["mode"])) {
-                return [null, null];
-            }
+        if (main instanceof Dictionary && main["lat"] != null && main["lng"] != null) {
+            return [main["lat"], main["lng"]];
         }
         return [Application.Properties.getValue("lat"), Application.Properties.getValue("lng")];
     }
@@ -32,26 +38,24 @@ module Where {
     }
 }
 
-// One request to GISTDA, shared by the background service and the detail screen.
+// The main location's reading from GISTDA's official API (Check Phoon,
+// address in source/Api.mc, used with permission), shared by the background
+// service and the pages. The province's district list is a separate request,
+// made only by the pages (see Districts.mc).
 (:background)
 module Fetcher {
-    const URL = "https://pm25.gistda.or.th/rest/getPm25byLocation";
-    const BBOX_URL = "https://pm25.gistda.or.th/rest/getbbox";
     const OFFLINE = -104;   // Communications.BLE_CONNECTION_UNAVAILABLE
     const BANGKOK_OFFSET = 7 * 3600;
 
     const WEATHER_FRESH = 6 * 3600;   // a weather location older than this is ignored
     const NEW_CITY = 0.1;             // degrees, about 11 km: the user has moved city
 
-    // Where the request in flight was made, so the reading can say which
-    // place it belongs to; and the weather's observation time, when the place
-    // came from the phone's weather rather than the saved main location.
-    var _at as Array? = null;
+    // What the request in flight was made for, so the reading can say which
+    // place it belongs to: a district id, or [lat, lng] for a point; and the
+    // weather's observation time, when the point came from the phone's
+    // weather rather than the saved main location.
+    var _at = null;
     var _atw as Number? = null;
-    // A district whose centre this fetch looked up first (else null), and
-    // the caller's callback while that lookup runs.
-    var _aid = null;
-    var _cb as Method? = null;
 
     // True if the watch can reach the internet (through the phone or Wi-Fi).
     function online() as Boolean {
@@ -60,25 +64,23 @@ module Fetcher {
     }
 
     // With no connection nothing is sent: the callback gets OFFLINE at once,
-    // so the pages do not wait on a request the watch would hold. A district
-    // picked offline first gets its centre from GISTDA (a reply of about
-    // 150 bytes), once; Reading.apply saves it.
+    // so the pages do not wait on a request the watch would hold.
     function request(callback as Method) as Void {
-        _aid = null;
         if (!online()) {
             callback.invoke(OFFLINE, null);
             return;
         }
-        _at = requestCoords();
-        if (_at[0] == null || _at[1] == null) {
-            var main = Storage.getValue("main") as Dictionary;
-            _aid = main["id"];
-            _cb = callback;
-            Communications.makeWebRequest(BBOX_URL, {"id" => _aid}, options(),
-                new Lang.Method(Fetcher, :onBbox) as Method);
-            return;
+        var id = Where.districtId();
+        var params;
+        if (id != null) {
+            _at = id;
+            _atw = null;
+            params = {"id" => id.toString(), "pollutant" => "pm25"};
+        } else {
+            _at = requestCoords();
+            params = {"lat" => _at[0], "lon" => _at[1], "pollutant" => "pm25"};
         }
-        send(callback);
+        Communications.makeWebRequest(Api.BASE + "/admin", params, options(), callback);
     }
 
     function options() as Dictionary {
@@ -87,44 +89,6 @@ module Fetcher {
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
         };
     }
-
-    function send(callback as Method) as Void {
-        Communications.makeWebRequest(URL, {"lat" => _at[0], "lng" => _at[1]}, options(), callback);
-    }
-
-    function onBbox(code as Number, body) as Void {
-        var cb = _cb as Method;
-        _cb = null;
-        var c = code == 200 ? centre(body) : null;
-        if (c == null) {
-            _aid = null;
-            cb.invoke(code == 200 ? -1 : code, null);
-            return;
-        }
-        _at = c;
-        send(cb);
-    }
-
-    function centre(body) as Array? {
-        if (!(body instanceof Dictionary) || !(body["data"] instanceof Array) || body["data"].size() == 0) {
-            return null;
-        }
-        var b = body["data"][0];
-        if (!(b instanceof Dictionary)) {
-            return null;
-        }
-        var a1 = num(b["minlat"]);
-        var a2 = num(b["maxlat"]);
-        var b1 = num(b["minlng"]);
-        var b2 = num(b["maxlng"]);
-        if (a1 == null || a2 == null || b1 == null || b2 == null) {
-            return null;
-        }
-        var x = (a1 + a2) / 2;
-        var y = (b1 + b2) / 2;
-        return x < y ? [x, y] : [y, x];
-    }
-
 
     // The saved main location, except in "Current location" mode when the
     // phone's weather location is newer, under 6 hours old and in another city
@@ -168,9 +132,9 @@ module Fetcher {
     // Returns a small dictionary on success, or null if the reply is unusable.
     // Keys: v (live PM2.5), avg (24 h average), t (reading time, epoch seconds),
     // hm ("HH:MM", Thai local time), s (up to 24 values, oldest first),
-    // at ([lat, lng] the request was made for), atw (the weather's time when
-    // that place came from the phone's weather, else null), aid (the district
-    // whose centre was looked up for this fetch, else null).
+    // at (the district id or [lat, lng] the request was made for), atw (the
+    // weather's time when that point came from the phone's weather, else
+    // null), place (district name), pv and pvId (province name and id).
     function parse(code as Number, body) as Dictionary? {
         if (code != 200 || !(body instanceof Dictionary)) {
             return null;
@@ -179,7 +143,7 @@ module Fetcher {
         if (!(d instanceof Dictionary)) {
             return null;
         }
-        var v = num(d["pm25"]);
+        var v = num(d["value"]);
         if (v == null) {
             return null;
         }
@@ -200,108 +164,38 @@ module Fetcher {
             }
         }
 
-        // Timestamps end in "Z" but are Thai local time, so the Z is ignored
-        // and 7 hours are taken off to get a true epoch time.
         // Without a readable time the reply is treated as a failure, so the
         // previous reading is kept rather than an old one looking fresh.
         var t = parseThai(stamp);
         if (t == null) {
             return null;
         }
-        var hm = (stamp as String).substring(11, 16);
+        var stats = d["graphHistoryStats"];
         var result = {
             "v" => v,
-            "avg" => num(d["pm25Avg24hrs"]),
+            "avg" => stats instanceof Dictionary ? num(stats["mean"]) : null,
             "t" => t,
-            "hm" => hm,
+            "hm" => (stamp as String).substring(11, 16),
             "s" => series,
             "at" => _at,
-            "atw" => _atw,
-            "aid" => _aid
+            "atw" => _atw
         };
-        var loc = d["loc"];
+        var loc = d["location"];
         if (loc instanceof Dictionary) {
-            result["place"] = loc["ap_en"];
-            result["pv"] = loc["pv_en"];
-            result["pvId"] = loc["pv_idn"];
+            result["place"] = loc["amphoeNameEn"];
+            result["pv"] = loc["provinceNameEn"];
+            result["pvId"] = toId(loc["provinceId"]);
         }
-        addDistricts(d["pm25_amphoe"], result);
         return result;
     }
 
-    // The reply lists every district in the main location's province with its
-    // current reading. Adds:
-    //   "f"   favourites found here, in the user's order: [id, name, value, 24 h avg]
-    //   "rk"  the two highest and two lowest districts: [name, value], highest first
-    //   "dhm" the districts' reading time ("HH:MM")
-    //   "d"   the [id, name] list for the pickers, only when the province changed
-    //         since it was last saved, to keep the background's data small
-    function addDistricts(a, result as Dictionary) as Void {
-        if (!(a instanceof Array)) {
-            return;
+    // GISTDA ids come as text ("1007"); the app keeps them as numbers, as
+    // the favourites saved by earlier versions are.
+    function toId(x) as Number? {
+        if (x instanceof Number) {
+            return x;
         }
-        var favs = Storage.getValue("favs");
-        var f = [];
-        var hi1 = null;
-        var hi2 = null;
-        var lo1 = null;
-        var lo2 = null;
-        var dhm = null;
-        for (var i = 0; i < a.size(); i++) {
-            var x = a[i];
-            if (!(x instanceof Dictionary)) {
-                continue;
-            }
-            var v = num(x["pm25"]);
-            if (v == null) {
-                continue;
-            }
-            var row = [x["ap_en"], v];
-            if (hi1 == null || v > hi1[1]) {
-                hi2 = hi1;
-                hi1 = row;
-            } else if (hi2 == null || v > hi2[1]) {
-                hi2 = row;
-            }
-            if (lo1 == null || v < lo1[1]) {
-                lo2 = lo1;
-                lo1 = row;
-            } else if (lo2 == null || v < lo2[1]) {
-                lo2 = row;
-            }
-            if (dhm == null && x["dt"] instanceof String && (x["dt"] as String).length() >= 16) {
-                dhm = (x["dt"] as String).substring(11, 16);
-            }
-        }
-        if (favs instanceof Array) {
-            for (var k = 0; k < favs.size(); k++) {
-                for (var i = 0; i < a.size(); i++) {
-                    var x = a[i];
-                    if (x instanceof Dictionary && x["ap_idn"] == favs[k]) {
-                        var fv = num(x["pm25"]);
-                        if (fv != null) {
-                            f.add([x["ap_idn"], x["ap_en"], fv, num(x["pm25Avg24hr"])]);
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-        result["f"] = f;
-        if (hi2 != null && lo2 != null) {
-            result["rk"] = [hi1, hi2, lo2, lo1];
-        }
-        result["dhm"] = dhm;
-        if (Storage.getValue("districtsPv") != result["pvId"]) {
-            var list = [];
-            for (var i = 0; i < a.size(); i++) {
-                var x = a[i];
-                if (x instanceof Dictionary && x["ap_idn"] != null && x["ap_en"] instanceof String) {
-                    list.add([x["ap_idn"], x["ap_en"]]);
-                }
-            }
-            result["d"] = list;
-        }
+        return x instanceof String ? x.toNumber() : null;
     }
 
     function num(x) as Float? {
@@ -314,7 +208,8 @@ module Fetcher {
         return null;
     }
 
-    // Expects "YYYY-MM-DDTHH:MM..." (or a space instead of the T).
+    // Expects "YYYY-MM-DDTHH:MM..." in Thai local time (GISTDA adds
+    // "+07:00"), and gives epoch seconds.
     function parseThai(s) as Number? {
         if (!(s instanceof String) || s.length() < 16) {
             return null;

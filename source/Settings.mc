@@ -7,11 +7,10 @@ import Toybox.System;
 import Toybox.Time;
 import Toybox.WatchUi;
 
-// The main location, kept in storage as
-// {"mode" => "gps" or "district", "id", "name", "lat", "lng"}.
-// Fetcher reads lat and lng; until a choice is made it uses the app settings.
-// A district picked offline has no lat and lng until Fetcher looks up its
-// centre (see Fetcher.request).
+// The main location, kept in storage as {"mode" => "gps", "lat", "lng", "when"}
+// or {"mode" => "district", "id", "name"}. Fetcher asks GISTDA for a point by
+// its lat and lng and for a district by its id; until a choice is made it
+// uses the app settings.
 module MainLocation {
 
     function get() as Dictionary? {
@@ -41,18 +40,8 @@ module MainLocation {
         return m != null && "district".equals(m["mode"]) ? m["id"] : null;
     }
 
-    // Before the main location changes: remember a district's centre, so
-    // picking it again needs no lookup (and works offline).
-    function keepCentre() as Void {
-        var m = get();
-        if (m != null && "district".equals(m["mode"]) && m["lat"] != null && m["lng"] != null) {
-            Reading.rememberCentre(m["id"], [m["lat"], m["lng"]]);
-        }
-    }
-
     // Current location: the watch's last fix now, then a fresh fix when it comes.
     function useGps() as Void {
-        keepCentre();
         var m = get();
         var old = m != null ? m : {};
         Storage.setValue("main", {"mode" => "gps", "lat" => old["lat"], "lng" => old["lng"], "when" => old["when"]});
@@ -115,18 +104,10 @@ module MainLocation {
         return moved;
     }
 
-    // A district: saved at once, with its centre if it is already known.
-    // Otherwise the next fetch looks the centre up first (Fetcher.request),
-    // so picking works offline and fills in when the phone is back.
+    // A district: saved at once and fetched by its id, so picking works
+    // offline and its reading comes when the phone is back.
     function useDistrict(id, name as String) as Void {
-        keepCentre();
-        var m = {"mode" => "district", "id" => id, "name" => name};
-        var c = Reading.knownCentre(id);
-        if (c != null) {
-            m["lat"] = c[0];
-            m["lng"] = c[1];
-        }
-        Storage.setValue("main", m);
+        Storage.setValue("main", {"mode" => "district", "id" => id, "name" => name});
         Reading.markMoved();
         Refresh.pending = true;
         Refresh.now();
@@ -157,13 +138,21 @@ module Settings {
         }
     }
 
-    // The district list arrives with the first fetch. Until then: fetch and say so.
+    // The district list comes with the Favourites and Ranking pages' fetch
+    // (see Districts). Until there is one: fetch it, after the main reading
+    // if that is needed first for the province, and say so.
     function districts() as Array? {
-        var list = Storage.getValue("districts");
-        if (list instanceof Array && list.size() > 0) {
+        var list = Districts.names();
+        if (list != null && list.size() > 0) {
             return sortByName(list);
         }
-        Refresh.now();
+        var r = Reading.load();
+        if (r == null || r["pvId"] == null || !Reading.isForMain(r)) {
+            Districts.want = true;
+            Refresh.now();
+        } else {
+            Districts.fetch();
+        }
         if (WatchUi has :showToast) {
             WatchUi.showToast("Loading districts", null);
         }
@@ -364,8 +353,8 @@ class FavPickerDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     private function save() as Void {
+        // The district list already holds every favourite's value: no fetch.
         Storage.setValue("favs", _ids);
-        Refresh.pending = true;
         Settings.updateLabels();
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }

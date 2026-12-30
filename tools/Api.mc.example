@@ -1,0 +1,7 @@
+// Copy to source/Api.mc and set BASE to the GISTDA API base address
+// (from GISTDA's API manual, ending in /api/v1, no trailing slash).
+// source/Api.mc is ignored by git.
+(:background)
+module Api {
+    const BASE = "https://example.invalid/api/v1";
+}

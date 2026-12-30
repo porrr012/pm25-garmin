@@ -21,6 +21,9 @@ id_rsa*
 # Watch settings files can hold a personal location
 *.set
 
+# GISTDA API address, kept out of the repo
+source/Api.mc
+
 # Personal notes and settings for Claude Code, never pushed
 CLAUDE.local.md
 .claude/settings.local.json

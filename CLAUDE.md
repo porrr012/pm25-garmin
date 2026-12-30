@@ -19,7 +19,9 @@ which git ignores.
 - The band colour follows the live hourly reading, not the 24 h average.
 - Bands (Thai 2023, ug/m3, cut-offs use <=): 15 Very good, 25 Good, 37.5 Moderate,
   75 Caution, above that Unhealthy. Colours (EPA-based) are in `source/Bands.mc`.
-- GISTDA timestamps end in "Z" but are Thai local time (UTC+7). Ignore the Z.
+- Data comes from GISTDA's official API (Check Phoon; base address in `source/Api.mc`, which git ignores: copy
+  `tools/Api.mc.example` and fill it in to build),
+  used with GISTDA's permission. Its timestamps are Thai local time with "+07:00".
 - Glance memory limit is about 64 KB, and so is the background limit on the
   Forerunner 170. Keep the glance and background code small. The glance loads
   only the "reading" storage key.
@@ -62,7 +64,8 @@ which git ignores.
 - Ranking: titled with the province name; the 2 highest and 2 lowest districts,
   highest first, with a grey line between the pairs.
 - Settings: hold UP (Forerunner) or hold the bottom button (vivoactive).
-  - Main location: "Current location" (last GPS fix, read when the app opens; the
+  - Main location: "Current location" (the watch's last GPS fix, read when the app
+    opens and when START is pressed, plus one fresh fix when it is chosen; the
     background cannot read GPS), a grey line, then the province's districts.
   - "Current location" also follows the phone's weather location
     (`Fetcher.requestCoords`), which the background can read: used when it is
@@ -71,11 +74,12 @@ which git ignores.
     reply carries it ("atw") and `Reading.apply` saves it as the main location.
     A weather or GPS location outside Thailand (`Where.inThailand`, a rough box)
     is never taken, so abroad the app keeps the last place in Thailand.
-    A district uses the centre of GISTDA's `getbbox` box, which has its lat and lng
-    labels swapped (told apart by value).
+    A district is fetched by its GISTDA id (`/admin?id=`), so it needs no
+    coordinates and can be picked offline. GISTDA ids arrive as text and are kept
+    as numbers (`Fetcher.toId`), as the saved favourites are.
   - Favourites: tick list, refuses a 6th with an "Up to 5" message.
-- Changing the main location fetches at once. Each reading keeps the lat and lng
-  it was fetched for ("at"), and the saved reading is marked "moved" when the
+- Changing the main location fetches at once. Each reading keeps the district id or the
+  lat and lng it was fetched for ("at"), and the saved reading is marked "moved" when the
   main location changes. The old place's numbers are never shown for the new
   place: the main page shows the new name and "Loading...", then "No data yet /
   Press START to try again" if that fetch fails; the glance shows "No data" and
@@ -86,16 +90,28 @@ which git ignores.
   glance rebooks if nothing valid is booked. Opening a page fetches only if the
   reading is older than the hour GISTDA should have by now (5 min pause after a
   failure). START always fetches.
-- One GISTDA `getPm25byLocation` reply feeds every page: the main reading plus
-  `pm25_amphoe`, every district in the province.
+- Two requests (`source/Fetcher.mc`, `source/Districts.mc`):
+  - The main reading (`/admin?lat=&lon=` or `/admin?id=`): the background's only
+    request, about 1-2 an hour, and the main page's.
+  - The province's district list (`/admin/current/amphoes?pv_idn=`, saved as "dv"),
+    which feeds Favourites, Ranking and the district pickers. Only the pages fetch
+    it, never the background: when Favourites or Ranking opens (either can follow
+    the main page, so both call `Districts.ifNeeded`), if the saved list is older
+    than the hour GISTDA should have or is for another province (5 min pause after
+    a failure, and never while a request is running). START fetches the main
+    reading, then the list. A list for another province is never shown: the pages
+    say "Loading..." until the new one comes.
 
 ## Layout
 - `source/PM25App.mc`: app class, background delegate
 - `source/Schedule.mc`: when to fetch: hourly at :15, retry at :45 only if needed;
   each background run books the next one
-- `source/Fetcher.mc`: the request and parsing, shared by background and pages
-- `source/Reading.mc`: cached reading and storage keys (reading, favValues, rank,
-  districts, districtsPv, favs, main), place name, freshness text
+- `source/Fetcher.mc`: the main reading's request and parsing, shared by background
+  and pages; `Where`: the main location (district id or lat and lng)
+- `source/Districts.mc`: the district list (pages only), favourites rows, ranking,
+  picker names; removes storage keys from before the official API
+- `source/Reading.mc`: cached reading (storage keys reading, dv, favs, main), place
+  name, freshness text
 - `source/PM25GlanceView.mc`: the glance
 - `source/Pages.mc`: Refresh, page order and dots, PageDelegate, ScrollView base
 - `source/DetailView.mc`, `source/Favourites.mc`, `source/Ranking.mc`: the three pages
@@ -123,9 +139,11 @@ two watches, so reset any state a test depends on.
 
 ## Checks
 1. Done: `graphHistory24hrs` is oldest first, timestamps look like
-   `2026-12-16T12:00:00.000Z`, and `pm25` is a plain number. `Fetcher.parseThai` reads them.
-2. Done: GISTDA's full reply fits in background memory on the Forerunner 170
-   (about 30 KB of 61 KB still free after parsing, with 5 favourites). No relay needed.
+   `2026-12-30T00:00:00.000+07:00`, and `value` is a plain number. `Fetcher.parseThai`
+   reads them.
+2. Done: background memory on the Forerunner 170 with the official API's main reading:
+   about 16.7 KB used of 61.2 KB at its peak (27%). The district list (Bangkok, 50
+   districts) is the bigger reply, so the background never fetches it. No relay needed.
 3. Open: glance in the middle row of the glance list on a real watch (the top row may
    clip on round screens, which is acceptable).
 4. Open: on a real watch in "Current location" mode, the weather location moves

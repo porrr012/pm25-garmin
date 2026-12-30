@@ -30,6 +30,7 @@ class PM25App extends Application.AppBase {
 
     function getInitialView() as [Views] or [Views, InputDelegates] {
         registerRefresh();
+        Districts.migrate();
         MainLocation.updateFromGps();
         return [new DetailView(), new PageDelegate(1)];
     }
