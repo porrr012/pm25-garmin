@@ -66,10 +66,19 @@ which git ignores.
 - Settings: hold UP (Forerunner) or hold the bottom button (vivoactive).
   - Main location: "Current location" (the watch's last GPS fix, read when the app
     opens and when START is pressed, plus one fresh fix when it is chosen; the
-    background cannot read GPS), "Other province" (the favourites' province list,
-    then one district; picking it goes straight back to Settings), a grey line,
-    then the main province's districts: from "dv" if it is that province, else
-    the saved names, else fetched once and added to the open picker.
+    background cannot read GPS), or "Choose manually": the province list (titled
+    "Province") with the main location's province on top ("Current", or "You
+    are here" in Current location mode), the rest by name (Bangkok is not
+    pinned), then that province's districts (titled with its name) by name,
+    opening on the current one ("Current"). Picking a district goes straight
+    back to Settings. The row in use, and Settings' "Main location" row, show
+    the district in use; in Current location mode the district GISTDA placed
+    the reading in, "..." while the fix or reading is coming, "Unavailable" if
+    neither came (`MainLocation.label`).
+  - Settings lists are the watch's own Menu2, not custom-drawn: custom rows
+    lagged when swiped fast on the Forerunner 170, and Menu2 has no separator
+    line. Tick lists are Menu2 rows with a drawn tick box (`TickIcon`), not
+    CheckboxMenu, which adds a "Done" row on the vivoactive; BACK saves.
   - "Current location" also follows the phone's weather location
     (`Fetcher.requestCoords`), which the background can read: used when it is
     newer than the saved place, under 6 hours old and over about 11 km away (a
@@ -86,8 +95,12 @@ which git ignores.
     districts (fetched when opened, unless it is the main province or one of the
     6 provinces opened most recently, whose names are saved as "dn" + id,
     oldest dropped first; favourites span at most 5 provinces, plus one to look
-    at another; shared with "Other province"). Five in all;
-    a 6th is refused with an "Up to 5" message. Phone settings are not used yet.
+    at another; shared with "Choose manually"), by name. Five in all; a 6th is refused with "Max 5 reached".
+    Above the provinces, "Chosen" (N of 5) lists every favourite with its
+    province under the name (main province first, then by province name) to
+    untick in one place; saved on BACK. Favourites' names are saved with them ("fn"). A list that must be
+    fetched shows a full-screen "Loading..." that the list replaces (a toast
+    would stay over the list). Phone settings are not used yet.
 - Changing the main location fetches at once. Each reading keeps the district id or the
   lat and lng it was fetched for ("at"), and the saved reading is marked "moved" when the
   main location changes. The old place's numbers are never shown for the new
@@ -127,7 +140,7 @@ which git ignores.
 - `source/Districts.mc`: district lists (pages only): the main province's,
   favourites in any province, the province names, ranking, picker lists; removes
   storage keys from before the official API
-- `source/Reading.mc`: cached reading (storage keys reading, dv, fo, pvs, favs, main), place
+- `source/Reading.mc`: cached reading (storage keys reading, dv, fo, pvs, dn + id, dnl, favs, fn, main), place
   name, freshness text
 - `source/PM25GlanceView.mc`: the glance
 - `source/Pages.mc`: Refresh, page order and dots, PageDelegate, ScrollView base

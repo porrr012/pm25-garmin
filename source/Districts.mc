@@ -18,7 +18,7 @@ import Toybox.WatchUi;
 //     picker; fetched once (/admin/provinces).
 //   "dn" + province id: that province's district names, [[id, name], ...] by
 //     name, for the favourites picker, so it opens at once and offline; kept
-//     and the main location's "Other province", kept for the 6 provinces
+//     and the main location's "Choose manually", kept for the 6 provinces
 //     opened most recently ("dnl", newest first): favourites span at most 5
 //     provinces, plus one to look at another.
 // A district id's first two digits are its province id.

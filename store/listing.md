@@ -61,7 +61,8 @@ Version 1.0: first release.
 
 - Icon: `icon_500.png` (500 x 500, 10 px padding)
 - Screenshots (500 x 500): `screenshots/`, vivoactive 5 and Forerunner 170 Music
-  1. Main page, 2. Favourites, 3. Ranking, 4. Favourites picker
+  1. Main page, 2. Favourites, 3. Ranking, 4. Favourites picker, 5. Glance
+  (in the simulator's top row, where the round edge cuts the time)
 - Hero image: `hero_draft_1200x600.png` (draft; resize when the upload page
   gives the size)
 

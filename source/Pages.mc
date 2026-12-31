@@ -81,6 +81,8 @@ module Refresh {
         } else {
             Districts.afterMain(result != null);
         }
+        // Settings shows the district a Current location reading is in.
+        Settings.updateLabels();
         WatchUi.requestUpdate();
     }
 }
