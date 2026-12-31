@@ -66,7 +66,10 @@ which git ignores.
 - Settings: hold UP (Forerunner) or hold the bottom button (vivoactive).
   - Main location: "Current location" (the watch's last GPS fix, read when the app
     opens and when START is pressed, plus one fresh fix when it is chosen; the
-    background cannot read GPS), a grey line, then the province's districts.
+    background cannot read GPS), "Other province" (the favourites' province list,
+    then one district; picking it goes straight back to Settings), a grey line,
+    then the main province's districts: from "dv" if it is that province, else
+    the saved names, else fetched once and added to the open picker.
   - "Current location" also follows the phone's weather location
     (`Fetcher.requestCoords`), which the background can read: used when it is
     newer than the saved place, under 6 hours old and over about 11 km away (a
@@ -81,8 +84,9 @@ which git ignores.
     fetched once, saved as "pvs"), the main location's province on top with
     "You are here", each with "N chosen"; then a tick list of that province's
     districts (fetched when opened, unless it is the main province or one of the
-    5 provinces opened most recently, whose names are saved as "dn" + id,
-    oldest dropped first; favourites span at most 5 provinces). Five in all;
+    6 provinces opened most recently, whose names are saved as "dn" + id,
+    oldest dropped first; favourites span at most 5 provinces, plus one to look
+    at another; shared with "Other province"). Five in all;
     a 6th is refused with an "Up to 5" message. Phone settings are not used yet.
 - Changing the main location fetches at once. Each reading keeps the district id or the
   lat and lng it was fetched for ("at"), and the saved reading is marked "moved" when the

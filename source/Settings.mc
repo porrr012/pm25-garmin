@@ -123,6 +123,12 @@ module Settings {
     var provMenu as WatchUi.Menu2? = null;
     var waitFor = null;
     var waitName as String = "";
+    // The province and district pickers serve Favourites (:favs) or the
+    // main location's "Other province" (:main).
+    var pickFor = :favs;
+    // The main location picker while it is open, to add its districts to
+    // when they arrive.
+    var mainMenu as WatchUi.CustomMenu? = null;
 
     // Hold UP: Main location and Favourites.
     function open() as Void {
@@ -143,46 +149,77 @@ module Settings {
         }
     }
 
-    // The district list comes with the Favourites and Ranking pages' fetch
-    // (see Districts). Until there is one: fetch it, after the main reading
-    // if that is needed first for the province, and say so.
-    function districts() as Array? {
-        var list = Districts.mainNames();
-        if (list != null && list.size() > 0) {
-            return sortByName(list);
+    // The main location's province: from the chosen district's id, else from
+    // the reading; null until known.
+    function mainPv() {
+        var id = MainLocation.chosenId();
+        if (id != null) {
+            return id / 100;
         }
         var r = Reading.load();
-        if (r == null || r["pvId"] == null || !Reading.isForMain(r)) {
+        return r != null && Reading.isForMain(r) ? r["pvId"] : null;
+    }
+
+    // The main province's district names, sorted: the saved list if it is
+    // that province, else the saved names, else fetched (added to the open
+    // picker when they come) and null for now.
+    function mainList() as Array? {
+        var pv = mainPv();
+        var dv = Districts.load();
+        if (dv != null && (pv == null || dv["pv"] == pv)) {
+            return sortByName(Districts.mainNames());
+        }
+        if (pv != null) {
+            var saved = Districts.names(pv);
+            if (saved != null) {
+                return saved;
+            }
+            waitFor = :mainList;
+            Districts.fetchPick(pv);
+        } else {
+            // The province is not known yet: it comes with the main reading.
             Districts.want = true;
             Refresh.now();
-        } else {
-            Districts.fetch();
         }
-        if (WatchUi has :showToast) {
-            WatchUi.showToast("Loading districts", null);
-        }
+        toast("Loading districts");
         return null;
     }
 
-    // Current location, a line, then the districts.
+    // Current location, Other province, a line, then the main province's
+    // districts (added later if they are still loading).
     function openMainPicker() as Void {
-        var list = districts();
-        if (list == null) {
+        var h = System.getDeviceSettings().screenHeight;
+        mainMenu = new WatchUi.CustomMenu((h * 0.2).toNumber(), Graphics.COLOR_BLACK,
+                                          {:title => new MenuTitle("Main location")});
+        mainMenu.addItem(new LocationItem(:gps, "Current location", MainLocation.isGps(), false));
+        mainMenu.addItem(new LocationItem(:other, "Other province", false, true));
+        var list = mainList();
+        if (list != null) {
+            addDistricts(list);
+        }
+        WatchUi.pushView(mainMenu, new MainPickerDelegate(), WatchUi.SLIDE_UP);
+    }
+
+    function addDistricts(list as Array) as Void {
+        var m = mainMenu;
+        if (m == null) {
             return;
         }
-        var h = System.getDeviceSettings().screenHeight;
-        var picker = new WatchUi.CustomMenu((h * 0.2).toNumber(), Graphics.COLOR_BLACK,
-                                            {:title => new MenuTitle("Main location")});
         var chosen = MainLocation.chosenId();
-        picker.addItem(new LocationItem(:gps, "Current location", MainLocation.isGps(), true));
         for (var i = 0; i < list.size(); i++) {
-            picker.addItem(new LocationItem(list[i][0], list[i][1], list[i][0] == chosen, false));
+            m.addItem(new LocationItem(list[i][0], list[i][1], list[i][0] == chosen, false));
         }
-        WatchUi.pushView(picker, new MainPickerDelegate(), WatchUi.SLIDE_UP);
+        WatchUi.requestUpdate();
     }
 
     // Favourites, step 1: the provinces, the main location's first.
     function openFavPicker() as Void {
+        pickFor = :favs;
+        openProvinces();
+    }
+
+    // The provinces, for Favourites or the main location (pickFor).
+    function openProvinces() as Void {
         var pvs = Storage.getValue("pvs");
         if (!(pvs instanceof Array)) {
             waitFor = :pvs;
@@ -193,7 +230,7 @@ module Settings {
         pvs = pvs as Array<Array>;
         var r = Reading.load();
         var here = r != null && Reading.isForMain(r) ? r["pvId"] : null;
-        provMenu = new WatchUi.Menu2({:title => "Favourites"});
+        provMenu = new WatchUi.Menu2({:title => pickFor == :main ? "Main location" : "Favourites"});
         for (var i = 0; i < pvs.size(); i++) {
             if (pvs[i][0] == here) {
                 provMenu.addItem(new WatchUi.MenuItem(pvs[i][1], provLabel(here, true), here, null));
@@ -208,6 +245,9 @@ module Settings {
     }
 
     function provLabel(pv as Number, here as Boolean) as String? {
+        if (pickFor == :main) {
+            return here ? "You are here" : null;
+        }
         var ids = Reading.favIds();
         var n = 0;
         for (var i = 0; i < ids.size(); i++) {
@@ -255,6 +295,18 @@ module Settings {
             list.add([a[i][0], a[i][1]]);
         }
         list = sortByName(list);
+        if (pickFor == :main) {
+            // One district, with a blue dot on the current main location.
+            var h = System.getDeviceSettings().screenHeight;
+            var m = new WatchUi.CustomMenu((h * 0.2).toNumber(), Graphics.COLOR_BLACK,
+                                           {:title => new MenuTitle(name)});
+            var chosen = MainLocation.chosenId();
+            for (var i = 0; i < list.size(); i++) {
+                m.addItem(new LocationItem(list[i][0], list[i][1], list[i][0] == chosen, false));
+            }
+            WatchUi.pushView(m, new OtherDistrictDelegate(), WatchUi.SLIDE_UP);
+            return;
+        }
         var favs = Reading.favIds();
         var picker = new WatchUi.CheckboxMenu({:title => name});
         for (var i = 0; i < list.size(); i++) {
@@ -275,7 +327,11 @@ module Settings {
         if (!ok) {
             toast("No connection");
         } else if (w == :pvs) {
-            openFavPicker();
+            openProvinces();
+        } else if (w == :mainList) {
+            if (Districts.pick != null) {
+                addDistricts(Districts.names(Districts.pick["pv"] as Number));
+            }
         } else if (provMenu != null && Districts.pick != null && Districts.pick["pv"] == w) {
             showDistricts(Districts.pick, waitName);
         }
@@ -358,13 +414,43 @@ class MainPickerDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
-        var it = item as LocationItem;
-        if (item.getId() == :gps) {
+        var id = item.getId();
+        if (id == :other) {
+            Settings.pickFor = :main;
+            Settings.openProvinces();
+            return;
+        }
+        if (id == :gps) {
             MainLocation.useGps();
         } else {
-            MainLocation.useDistrict(item.getId(), it.name);
+            MainLocation.useDistrict(id, (item as LocationItem).name);
         }
+        Settings.mainMenu = null;
         Settings.updateLabels();
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+
+    function onBack() as Void {
+        Settings.mainMenu = null;
+        Settings.waitFor = null;
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+}
+
+// A district in another province for the main location: back to Settings
+// past the province list and the main location picker.
+class OtherDistrictDelegate extends WatchUi.Menu2InputDelegate {
+    function initialize() {
+        Menu2InputDelegate.initialize();
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        MainLocation.useDistrict(item.getId(), (item as LocationItem).name);
+        Settings.provMenu = null;
+        Settings.mainMenu = null;
+        Settings.updateLabels();
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }
 
