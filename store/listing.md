@@ -63,11 +63,9 @@ Version 1.0: first release.
 - Screenshots (500 x 500): `screenshots/`, vivoactive 5 and Forerunner 170 Music
   1. Main page, 2. Favourites, 3. Ranking, 4. Favourites picker, 5. Glance
   (in the simulator's top row, where the round edge cuts the time)
-- Hero image: `hero_draft_1200x600.png` (draft; resize when the upload page
-  gives the size)
+- Hero image: `hero_1440x720.png` (the store asks for exactly 1440 x 720)
 
 ## To check before submitting
 
 - Description length limit and number of screenshots (shown on the upload page).
-- Hero image size.
 - Icon artwork: drawn with Claude from the user's prompt (two hearts and a mask), not copied from an emoji set.
